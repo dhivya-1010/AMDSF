@@ -139,19 +139,19 @@ export default function Dashboard() {
             </Link>
 
             <button
-              onClick={() => currentMission && runFullAnalysis(currentMission)}
-              disabled={loading || !currentMission}
-              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-xs font-bold flex items-center gap-2 shadow-xl shadow-cyan-500/25 transition disabled:opacity-40"
+              onClick={() => runFullAnalysis(currentMission || DEMO_SAMPLE_MISSION)}
+              disabled={loading}
+              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-xs font-bold flex items-center gap-2 shadow-xl shadow-cyan-500/25 transition disabled:opacity-40 cursor-pointer"
             >
               {loading ? (
                 <>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Evaluating...</span>
+                  <span>Evaluating Agents...</span>
                 </>
               ) : (
                 <>
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Re-Evaluate Agents</span>
+                  <span>Run / Rerun Mission Analysis</span>
                 </>
               )}
             </button>

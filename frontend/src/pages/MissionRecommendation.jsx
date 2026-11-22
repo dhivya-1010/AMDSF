@@ -53,7 +53,7 @@ export default function MissionRecommendation() {
                 <button
                   type="button"
                   disabled={loading}
-                  onClick={() => runFullAnalysis(currentMission)}
+                  onClick={() => runFullAnalysis(currentMission || undefined)}
                   className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-xs font-bold flex items-center justify-center gap-2 shadow-xl shadow-cyan-500/25 transition cursor-pointer disabled:opacity-50"
                 >
                   {loading ? (
@@ -132,9 +132,7 @@ export default function MissionRecommendation() {
               analysisResults={results || {}}
             />
 
-            {results?.chart_data && (
-              <MissionCharts chartData={results.chart_data} />
-            )}
+            <MissionCharts chartData={results?.chart_data || orchestrator?.chart_data || {}} />
 
             <NgboostRiskPanel
               mission={currentMission}

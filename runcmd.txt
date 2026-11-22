@@ -1,2 +1,14 @@
-python -m pip install -r requirements.txt
-python -m uvicorn main:app --reload
+# === AMDSF Backend Startup Commands ===
+
+# Option 1: Double-click or run the batch script (detects Python 3.13 automatically):
+.\run_backend.bat
+
+# Option 2: Run via Python 3.13 directly (from project root):
+"C:\Users\kanak\AppData\Local\Programs\Python\Python313\python.exe" -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+
+# Option 3: If 'python' is added to your terminal PATH:
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+
+# === Frontend Development Server ===
+cd frontend
+npm run dev

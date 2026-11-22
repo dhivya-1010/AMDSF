@@ -1,11 +1,15 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (typeof window !== 'undefined'
+    ? '/api'
+    : 'http://127.0.0.1:8000/api');
 const ROOT_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 90000,
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -87,7 +91,8 @@ export const missionApi = {
 
   // Server health check
   checkHealth: async () => {
-    const response = await axios.get(`${ROOT_URL}/api/health`, { timeout: 6000 });
+    const url = ROOT_URL ? `${ROOT_URL}/api/health` : '/api/health';
+    const response = await axios.get(url, { timeout: 3000 });
     return response.data;
   },
 };

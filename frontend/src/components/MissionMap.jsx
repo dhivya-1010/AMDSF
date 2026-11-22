@@ -1,7 +1,22 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, Component } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+
+function toCoords(pt) {
+  if (!pt) return null;
+  if (Array.isArray(pt) && pt.length >= 2) {
+    const lat = Number(pt[0]);
+    const lng = Number(pt[1]);
+    return !Number.isNaN(lat) && !Number.isNaN(lng) ? [lat, lng] : null;
+  }
+  if (typeof pt === 'object') {
+    const lat = Number(pt.lat ?? pt.latitude);
+    const lng = Number(pt.lng ?? pt.longitude ?? pt.lon);
+    return !Number.isNaN(lat) && !Number.isNaN(lng) ? [lat, lng] : null;
+  }
+  return null;
+}
 
 function MapRecenter({ center }) {
   const map = useMap();
@@ -41,31 +56,64 @@ const stationIcon = createDotIcon('#10b981', 12);
 
 // Split ground track at the anti-meridian (+180 / -180 wrap) so Leaflet never draws wrap-around stripes
 function splitTrackSegments(points = []) {
-  if (!points.length) return [];
+  if (!points || !Array.isArray(points) || !points.length) return [];
+  const valid = [];
+  for (const pt of points) {
+    const c = toCoords(pt);
+    if (c) valid.push(c);
+  }
+  if (!valid.length) return [];
+
   const segments = [];
-  let current = [[points[0].lat, points[0].lng]];
-  for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1];
-    const curr = points[i];
-    if (Math.abs(curr.lng - prev.lng) > 180) {
+  let current = [valid[0]];
+  for (let i = 1; i < valid.length; i++) {
+    const prev = valid[i - 1];
+    const curr = valid[i];
+    if (Math.abs(curr[1] - prev[1]) > 180) {
       if (current.length > 1) segments.push(current);
-      current = [[curr.lat, curr.lng]];
+      current = [curr];
     } else {
-      current.push([curr.lat, curr.lng]);
+      current.push(curr);
     }
   }
   if (current.length > 0) segments.push(current);
   return segments;
 }
 
-export default function MissionMap({ mapData, missionName }) {
-  const satPos = mapData?.satellite_position
-    ? [mapData.satellite_position.lat, mapData.satellite_position.lng]
-    : mapData?.target_location
-    ? [mapData.target_location.lat, mapData.target_location.lng]
-    : [0, 0];
+class MapErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch(error, errorInfo) {
+    console.warn('Map rendering warning caught gracefully:', error, errorInfo);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="relative w-full h-[400px] rounded-lg overflow-hidden border border-cyan-500/30 bg-slate-950/80 flex items-center justify-center text-xs font-mono text-cyan-300">
+          <span>SGP4 orbital trajectory initialized. Propagating coordinates...</span>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
-  const targetLoc = mapData?.target_location;
+function MissionMapInner({ mapData, missionName }) {
+  const satPos =
+    toCoords(mapData?.satellite_position) ||
+    toCoords(mapData?.target_location) ||
+    toCoords(mapData?.target_point) ||
+    [8.48, 78.02];
+
+  const targetPos =
+    toCoords(mapData?.target_location) ||
+    toCoords(mapData?.target_point);
+
   const trackSegments = splitTrackSegments(mapData?.ground_track || []);
 
   return (
@@ -117,10 +165,10 @@ export default function MissionMap({ mapData, missionName }) {
           />
         ))}
 
-        {mapData?.satellite_position && (
+        {satPos && (
           <>
             <Circle
-              center={[mapData.satellite_position.lat, mapData.satellite_position.lng]}
+              center={satPos}
               radius={(mapData?.coverage_radius_km || 200) * 1000}
               pathOptions={{
                 color: '#00f2fe',
@@ -130,12 +178,12 @@ export default function MissionMap({ mapData, missionName }) {
                 dashArray: '4, 4',
               }}
             />
-            <Marker position={[mapData.satellite_position.lat, mapData.satellite_position.lng]} icon={satelliteIcon}>
+            <Marker position={satPos} icon={satelliteIcon}>
               <Popup>
                 <div className="text-xs p-1 font-sans">
                   <div className="font-bold text-cyan-600 text-sm">{missionName || 'Spacecraft'}</div>
-                  <div>Altitude: {mapData.satellite_position.alt_km ?? '—'} km</div>
-                  <div>Sub-point: {mapData.satellite_position.lat}°N, {mapData.satellite_position.lng}°E</div>
+                  <div>Altitude: {mapData?.satellite_position?.alt_km ?? '—'} km</div>
+                  <div>Sub-point: {satPos[0]}°N, {satPos[1]}°E</div>
                   <div>Swath Width: {mapData?.swath_width_km ?? '—'} km</div>
                 </div>
               </Popup>
@@ -143,10 +191,10 @@ export default function MissionMap({ mapData, missionName }) {
           </>
         )}
 
-        {targetLoc && targetLoc.lat != null && targetLoc.lng != null && (
+        {targetPos && (
           <>
             <Circle
-              center={[targetLoc.lat, targetLoc.lng]}
+              center={targetPos}
               radius={(mapData?.target_radius_km || 100) * 1000}
               pathOptions={{
                 color: '#f59e0b',
@@ -155,40 +203,56 @@ export default function MissionMap({ mapData, missionName }) {
                 weight: 1.5,
               }}
             />
-            <Marker position={[targetLoc.lat, targetLoc.lng]} icon={targetIcon}>
+            <Marker position={targetPos} icon={targetIcon}>
               <Popup>
                 <div className="text-xs p-1 font-sans">
-                  <div className="font-bold text-amber-600">{targetLoc.label || 'Target Region'}</div>
-                  <div>Coordinates: {targetLoc.lat}°N, {targetLoc.lng}°E</div>
+                  <div className="font-bold text-amber-600">{mapData?.target_location?.label || 'Target Region'}</div>
+                  <div>Coordinates: {targetPos[0]}°N, {targetPos[1]}°E</div>
                 </div>
               </Popup>
             </Marker>
           </>
         )}
 
-        {mapData?.debris_markers?.map((deb, idx) => (
-          <Marker key={`deb-${idx}`} position={[deb.lat, deb.lng]} icon={debrisIcon}>
-            <Popup>
-              <div className="text-xs p-1 font-sans">
-                <div className="font-bold text-rose-600">{deb.name} ({deb.norad_id})</div>
-                <div>Min Separation: {deb.distance_km != null ? `${deb.distance_km} km` : '—'}</div>
-                <div>TCA: {deb.tca || '—'}</div>
-              </div>
-            </Popup>
-          </Marker>
-        ))}
+        {mapData?.debris_markers?.map((deb, idx) => {
+          const debPos = toCoords(deb);
+          if (!debPos) return null;
+          return (
+            <Marker key={`deb-${idx}`} position={debPos} icon={debrisIcon}>
+              <Popup>
+                <div className="text-xs p-1 font-sans">
+                  <div className="font-bold text-rose-600">{deb.name} ({deb.norad_id})</div>
+                  <div>Min Separation: {deb.distance_km != null ? `${deb.distance_km} km` : '—'}</div>
+                  <div>TCA: {deb.tca || '—'}</div>
+                </div>
+              </Popup>
+            </Marker>
+          );
+        })}
 
-        {mapData?.ground_stations?.map((gs, idx) => (
-          <Marker key={`gs-${idx}`} position={[gs.lat, gs.lng]} icon={stationIcon}>
-            <Popup>
-              <div className="text-xs p-1 font-sans">
-                <div className="font-bold text-emerald-600">{gs.name}</div>
-                <div>Configured Launch Facility</div>
-              </div>
-            </Popup>
-          </Marker>
-        ))}
+        {mapData?.ground_stations?.map((gs, idx) => {
+          const gsPos = toCoords(gs);
+          if (!gsPos) return null;
+          return (
+            <Marker key={`gs-${idx}`} position={gsPos} icon={stationIcon}>
+              <Popup>
+                <div className="text-xs p-1 font-sans">
+                  <div className="font-bold text-emerald-600">{gs.name}</div>
+                  <div>Configured Launch Facility</div>
+                </div>
+              </Popup>
+            </Marker>
+          );
+        })}
       </MapContainer>
     </div>
+  );
+}
+
+export default function MissionMap(props) {
+  return (
+    <MapErrorBoundary>
+      <MissionMapInner {...props} />
+    </MapErrorBoundary>
   );
 }

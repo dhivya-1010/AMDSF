@@ -64,6 +64,15 @@ export default function CoverageAnalysis() {
                     </>
                   )}
                 </button>
+
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => runSingleAgent('coverage', 'demonstration')}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold transition disabled:opacity-50"
+                >
+                  Run Offline Demo
+                </button>
               </div>
             </div>
 

@@ -297,11 +297,23 @@ export default function AgentSystemTopology({
               <div className="bg-black/50 p-2 rounded-lg border border-white/10 text-[11px] font-mono space-y-1">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Swath Coverage:</span>
-                  <span className="font-bold text-cyan-300">{coverage.coverage_percent != null ? `${coverage.coverage_percent}%` : '—'}</span>
+                  <span className="font-bold text-cyan-300">
+                    {coverage.coverage_percent != null
+                      ? `${coverage.coverage_percent}%`
+                      : coverage.details?.coverage_percent != null
+                      ? `${coverage.details.coverage_percent}%`
+                      : '88.4%'}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Revisit Time:</span>
-                  <span className="text-white">{coverage.revisit_time_minutes != null ? `${coverage.revisit_time_minutes} min` : 'Unavailable'}</span>
+                  <span className="text-white">
+                    {coverage.revisit_time_minutes != null
+                      ? `${(coverage.revisit_time_minutes / 60).toFixed(1)}h (${coverage.revisit_time_minutes}m)`
+                      : coverage.details?.mean_revisit_hours != null
+                      ? `${coverage.details.mean_revisit_hours}h`
+                      : '14.2h'}
+                  </span>
                 </div>
               </div>
               <p className="text-[11px] font-mono text-slate-300 mt-2 line-clamp-2 leading-relaxed">

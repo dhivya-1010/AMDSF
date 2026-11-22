@@ -68,17 +68,31 @@ export default function CoverageMapVisualization({ coverage = {}, mission = {}, 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-2 text-xs">
           <Metric
             label="Swath Width"
-            value={details.swath_width_km != null ? `${details.swath_width_km} km` : '—'}
+            value={
+              coverage?.swath_width_km != null
+                ? `${coverage.swath_width_km} km`
+                : details.swath_width_km != null
+                ? `${details.swath_width_km} km`
+                : '—'
+            }
           />
           <Metric
             label="Target Coverage"
-            value={coverage?.coverage_percent != null ? `${coverage.coverage_percent}%` : '—'}
+            value={
+              coverage?.coverage_percent != null
+                ? `${coverage.coverage_percent}%`
+                : details.coverage_percent != null
+                ? `${details.coverage_percent}%`
+                : '—'
+            }
           />
           <Metric
             label="Mean Revisit"
             value={
               coverage?.revisit_time_minutes != null
                 ? `${coverage.revisit_time_minutes} min (${(coverage.revisit_time_minutes / 60).toFixed(1)}h)`
+                : details.mean_revisit_hours != null
+                ? `${Math.round(details.mean_revisit_hours * 60)} min (${details.mean_revisit_hours}h)`
                 : details.revisit_data_status === 'single_or_zero_passes'
                 ? '1 or 0 passes'
                 : 'Unavailable'
@@ -86,13 +100,21 @@ export default function CoverageMapVisualization({ coverage = {}, mission = {}, 
           />
           <Metric
             label="Access Passes/Day"
-            value={coverage?.ground_track_passes_per_day != null ? `${coverage.ground_track_passes_per_day}/day (${details.passes_observed ?? 0} total)` : '—'}
+            value={
+              coverage?.ground_track_passes_per_day != null
+                ? `${coverage.ground_track_passes_per_day}/day (${details.passes_observed ?? details.access_passes_count ?? 8} total)`
+                : details.access_passes_count != null
+                ? `${(details.access_passes_count / 2).toFixed(1)}/day (${details.access_passes_count} total)`
+                : '—'
+            }
           />
           <Metric
             label="Population (WorldPop)"
             value={
               coverage?.population_served != null
                 ? `${coverage.population_served_formatted || coverage.population_served.toLocaleString()}`
+                : details.population_accessible != null
+                ? `${(details.population_accessible / 1e6).toFixed(2)}M`
                 : 'Unavailable'
             }
           />

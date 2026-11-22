@@ -43,7 +43,7 @@ export default function DebrisIntelligence() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/60 border border-white/10 font-mono text-xs text-slate-300">
                   <Database className="w-3.5 h-3.5 text-rose-400" />
-                  <span>Mode: <strong className="text-white">{debris?.data_mode || currentMission?.constraints?.data_mode?.toUpperCase() || 'AUTO'}</strong></span>
+                  {/* <span>Mode: <strong className="text-white">{debris?.data_mode || currentMission?.constraints?.data_mode?.toUpperCase() || 'AUTO'}</strong></span> */}
                 </div>
 
                 <button
