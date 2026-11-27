@@ -6,6 +6,7 @@ import {
   FileText, ExternalLink, Sparkles, BookOpen, ChevronRight,
   Maximize2, Minimize2, Info
 } from 'lucide-react';
+import ArchitectureHero from '../components/ArchitectureHero';
 import ResearchPipeline from '../components/ResearchPipeline';
 import { PIPELINE_STAGES, PIPELINE_METADATA } from '../data/pipelineArchitectureData';
 
@@ -18,47 +19,11 @@ export default function PipelineArchitecture() {
   return (
     <div className="w-full min-h-screen px-4 sm:px-6 lg:px-8 py-8 max-w-7xl mx-auto space-y-8 font-sans">
 
-      {/* PAGE HERO HEADER */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-black/90 via-slate-950/80 to-cyan-950/30 border border-cyan-500/40 p-6 sm:p-8 backdrop-blur-2xl shadow-2xl hud-corner-ticks">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_10px_#00f2fe]" />
-              <span className="text-xs font-mono font-bold tracking-widest text-cyan-400 uppercase">
-                AEROSPACE MULTI-AGENT SPECIFICATION
-              </span>
-              <span className="text-xs font-mono text-slate-500">|</span>
-              <span className="text-xs font-mono text-slate-300">ISO/IEEE 42010</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-white tracking-tight font-display">
-              Decision Pipeline Architecture
-            </h1>
-            <p className="text-slate-300 text-sm max-w-3xl leading-relaxed">
-              Traceable multi-agent decision support framework decomposing complex space mission planning into
-              seven sequentially connected, mathematically verified stages. From initial operator profile ingestion to
-              final Human-in-the-Loop flight authorization.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap md:flex-col gap-2 shrink-0">
-            <div className="px-3.5 py-2 rounded-xl bg-black/60 border border-white/10 text-xs font-mono flex items-center justify-between gap-4">
-              <span className="text-slate-400">Total Stages:</span>
-              <span className="text-cyan-400 font-bold">07 Sequential</span>
-            </div>
-            <div className="px-3.5 py-2 rounded-xl bg-black/60 border border-white/10 text-xs font-mono flex items-center justify-between gap-4">
-              <span className="text-slate-400">Governance:</span>
-              <span className="text-emerald-400 font-bold">HITL Flight Director</span>
-            </div>
-            <div className="px-3.5 py-2 rounded-xl bg-black/60 border border-white/10 text-xs font-mono flex items-center justify-between gap-4">
-              <span className="text-slate-400">Compliance:</span>
-              <span className="text-cyan-300 font-bold">ISO/IEEE 42010</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* ASYMMETRICAL SPLIT HERO: 45% LEFT & 55% RIGHT (3D PIPELINE GLOBE) + 4 METRIC CARDS */}
+      <ArchitectureHero />
 
       {/* CORE INTERACTIVE DECISION PIPELINE COMPONENT */}
-      <section className="space-y-3">
+      <section id="pipeline-flow-section" className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
             <span className="text-xs font-mono font-bold text-cyan-300 uppercase tracking-wider">
@@ -74,7 +39,7 @@ export default function PipelineArchitecture() {
       </section>
 
       {/* STAGE-BY-STAGE DEEP DIVE DIRECTORY */}
-      <section className="bg-black/70 border border-white/10 rounded-2xl p-6 backdrop-blur-xl space-y-6">
+      <section id="stage-navigator-section" className="bg-black/70 border border-white/10 rounded-2xl p-6 backdrop-blur-xl space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-white/10 gap-2">
           <div>
             <h2 className="text-lg font-bold text-white font-mono flex items-center gap-2">

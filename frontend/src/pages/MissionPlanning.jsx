@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { useMission } from '../context/MissionContext';
 import MissionPlanningBackground from '../components/MissionPlanningBackground';
-import OrbitalEllipsePreview from '../components/OrbitalEllipsePreview';
+import PlanningHero from '../components/PlanningHero';
+import MissionSpecificationPanel from '../components/MissionSpecificationPanel';
 import ErrorState from '../components/ErrorState';
 
 const CURATED_TARGETS = {
@@ -215,45 +216,19 @@ export default function MissionPlanning() {
     <div className="relative min-h-screen">
       <MissionPlanningBackground />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5 pb-20 relative z-10">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-white/10 gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-              <h1 className="text-xl sm:text-2xl font-bold font-mono text-white tracking-wide">
-                Mission Construction & Orbit Configuration
-              </h1>
-            </div>
-            <p className="text-xs text-slate-300 font-mono mt-0.5">
-              VISUAL MISSION CONSTRUCTION PIPELINE, KEPLERIAN / OMM / TLE INPUTS & SENSOR COVERAGE PARAMETERS
-            </p>
-          </div>
-
-          <button
-            onClick={handleLaunchAnalysis}
-            disabled={loading}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-700 hover:from-sky-500 hover:to-indigo-600 text-white font-mono text-xs font-bold flex items-center justify-center gap-2 shadow-xl shadow-blue-900/30 transition cursor-pointer disabled:opacity-50"
-          >
-            {loading ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>Evaluating Agents...</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Execute Multi-Agent Analysis</span>
-              </>
-            )}
-          </button>
-        </div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 pb-20 relative z-10">
+        {/* ASYMMETRICAL SPLIT HERO: 45% LEFT & 55% RIGHT (3D KEPLERIAN ORBIT GLOBE) + 4 METRIC CARDS */}
+        <PlanningHero
+          form={form}
+          loading={loading}
+          onLaunchAnalysis={handleLaunchAnalysis}
+        />
 
         {error && <ErrorState error={error} onRetry={handleLaunchAnalysis} />}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* LEFT COLUMN */}
-          <div className="lg:col-span-6 space-y-4">
+        <div id="mission-pipeline-form" className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* LEFT COLUMN: MISSION CONSTRUCTION PIPELINE (7 Cols) */}
+          <div className="lg:col-span-7 space-y-4">
             <div className="bg-[#0c121e]/95 border border-slate-700/60 rounded-2xl p-4 sm:p-5 shadow-2xl backdrop-blur-xl hud-corner-ticks">
               <div className="flex items-center justify-between pb-3 border-b border-white/10 text-xs font-mono mb-3">
                 <span className="font-bold text-white uppercase tracking-wider">MISSION CONSTRUCTION PIPELINE</span>
@@ -269,17 +244,15 @@ export default function MissionPlanning() {
                     <div key={stg.id}>
                       <div
                         onClick={() => setActiveStage(stg.id)}
-                        className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between font-mono ${
-                          isSelected
+                        className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between font-mono ${isSelected
                             ? 'bg-slate-800/95 border-slate-400/80 shadow-[0_4px_16px_rgba(0,0,0,0.5)]'
                             : 'bg-[#090e17]/85 border-white/10 hover:border-slate-500/40'
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center gap-3">
                           <div
-                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
-                              isSelected ? 'bg-slate-200 text-slate-900 border-slate-300' : 'bg-black/60 text-slate-300 border-white/10'
-                            }`}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${isSelected ? 'bg-slate-200 text-slate-900 border-slate-300' : 'bg-black/60 text-slate-300 border-white/10'
+                              }`}
                           >
                             <Icon className="w-4 h-4" />
                           </div>
@@ -425,11 +398,10 @@ export default function MissionPlanning() {
                                             target_lng: item.lng,
                                           })
                                         }
-                                        className={`p-2 rounded-lg text-left border text-[11px] ${
-                                          form.target_area === item.name
+                                        className={`p-2 rounded-lg text-left border text-[11px] ${form.target_area === item.name
                                             ? 'bg-cyan-950/80 border-cyan-400 text-cyan-200'
                                             : 'bg-black/50 border-white/10 text-slate-300 hover:border-white/30'
-                                        }`}
+                                          }`}
                                       >
                                         <div className="font-bold truncate">{item.name}</div>
                                         <div className="text-[9px] text-slate-400">{item.country} ({item.lat}°N, {item.lng}°E)</div>
@@ -473,11 +445,10 @@ export default function MissionPlanning() {
                                       launch_country: site.country,
                                     })
                                   }
-                                  className={`p-2 rounded-lg text-left border text-[11px] ${
-                                    form.launch_site_code === site.code
+                                  className={`p-2 rounded-lg text-left border text-[11px] ${form.launch_site_code === site.code
                                       ? 'bg-cyan-950/80 border-cyan-400 text-cyan-200'
                                       : 'bg-black/50 border-white/10 text-slate-300 hover:border-white/30'
-                                  }`}
+                                    }`}
                                 >
                                   <div className="font-bold truncate">{site.name}</div>
                                   <div className="text-[9px] text-slate-400">{site.country} [{site.code}]</div>
@@ -493,11 +464,10 @@ export default function MissionPlanning() {
                                   key={veh}
                                   type="button"
                                   onClick={() => setForm({ ...form, launch_vehicle: veh })}
-                                  className={`p-2 rounded-lg border text-center text-[10px] ${
-                                    form.launch_vehicle === veh
+                                  className={`p-2 rounded-lg border text-center text-[10px] ${form.launch_vehicle === veh
                                       ? 'bg-cyan-950/80 border-cyan-400 text-cyan-200 font-bold'
                                       : 'bg-black/50 border-white/10 text-slate-300'
-                                  }`}
+                                    }`}
                                 >
                                   {veh}
                                 </button>
@@ -640,8 +610,14 @@ export default function MissionPlanning() {
             </div>
           </div>
 
-          <div className="lg:col-span-6">
-            <OrbitalEllipsePreview form={form} />
+          {/* RIGHT COLUMN: PRESETS & LIVE KEPLERIAN SPECIFICATION DOSSIER (5 Cols) */}
+          <div className="lg:col-span-5">
+            <MissionSpecificationPanel
+              form={form}
+              setForm={setForm}
+              loading={loading}
+              onLaunchAnalysis={handleLaunchAnalysis}
+            />
           </div>
         </div>
       </div>

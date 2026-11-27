@@ -34,8 +34,8 @@ export default function MissionCharts({ chartData }) {
   const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
       return (
-        <div className="bg-space-900 border border-space-700 p-2.5 rounded-lg shadow-xl text-xs font-mono">
-          <p className="text-cyan-300 font-semibold mb-1">{label}</p>
+        <div className="bg-[#030712] border border-cyan-500/40 p-2.5 rounded-lg shadow-2xl text-xs font-mono">
+          <p className="text-cyan-300 font-semibold mb-1 font-display uppercase tracking-wider">{label}</p>
           {payload.map((item, index) => (
             <p key={index} style={{ color: item.color }} className="flex justify-between gap-4">
               <span>{item.name}:</span>
@@ -53,14 +53,14 @@ export default function MissionCharts({ chartData }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
       {/* Chart A: Mission Risk Breakdown */}
-      <div className="bg-space-900/80 border border-space-700/70 rounded-xl p-5 shadow-lg backdrop-blur-md flex flex-col">
-        <div className="flex items-center justify-between pb-3 border-b border-space-700/50 mb-4">
+      <div className="bg-[#070d1b]/90 border border-white/[0.08] hover:border-cyan-500/30 rounded-xl p-5 shadow-2xl backdrop-blur-md flex flex-col transition hud-corner-ticks">
+        <div className="flex items-center justify-between pb-3 border-b border-white/[0.08] mb-4">
           <div>
-            <h3 className="text-sm font-semibold text-white tracking-wide flex items-center gap-2">
-              <span className="w-2 h-2 rounded-sm bg-rose-500" />
+            <h3 className="text-sm font-bold font-display uppercase tracking-wider text-white flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_6px_#f43f5e]" />
               DOMAIN RISK FACTOR BREAKDOWN
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-400 mt-0.5 font-sans">
               Measured vulnerability index per agent domain (0 = Minimal, 100 = Critical)
             </p>
           </div>
@@ -74,7 +74,7 @@ export default function MissionCharts({ chartData }) {
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={riskBreakdown} layout="vertical" margin={{ top: 5, right: 20, left: 40, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1a2b4c" horizontal={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#16274e" horizontal={false} />
                 <XAxis type="number" domain={[0, 100]} stroke="#64748b" tick={{ fill: '#94a3b8', fontSize: 11 }} />
                 <YAxis type="category" dataKey="name" stroke="#64748b" tick={{ fill: '#e2e8f0', fontSize: 11 }} width={135} />
                 <Tooltip content={<CustomTooltip />} />
@@ -86,14 +86,14 @@ export default function MissionCharts({ chartData }) {
       </div>
 
       {/* Chart B: Candidate Launch Window Comparison */}
-      <div className="bg-space-900/80 border border-space-700/70 rounded-xl p-5 shadow-lg backdrop-blur-md flex flex-col">
-        <div className="flex items-center justify-between pb-3 border-b border-space-700/50 mb-4">
+      <div className="bg-[#070d1b]/90 border border-white/[0.08] hover:border-cyan-500/30 rounded-xl p-5 shadow-2xl backdrop-blur-md flex flex-col transition hud-corner-ticks">
+        <div className="flex items-center justify-between pb-3 border-b border-white/[0.08] mb-4">
           <div>
-            <h3 className="text-sm font-semibold text-white tracking-wide flex items-center gap-2">
-              <span className="w-2 h-2 rounded-sm bg-cyan-400" />
+            <h3 className="text-sm font-bold font-display uppercase tracking-wider text-white flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_#00f2fe]" />
               CANDIDATE EPOCH COMPARISON
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-400 mt-0.5 font-sans">
               Deterministic readiness, coverage & propagated risk across flexibility window
             </p>
           </div>

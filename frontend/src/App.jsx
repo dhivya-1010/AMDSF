@@ -34,14 +34,14 @@ export default function App() {
             </Routes>
           </main>
 
-          {/* Floating Aerospace Footer */}
-          <footer className="border-t border-white/10 bg-black/40 backdrop-blur-md py-4 px-4 text-center text-xs text-slate-400 font-mono relative z-10">
+          {/* AMDSF Tactical Aerospace Footer */}
+          <footer className="border-t border-white/[0.08] bg-[#030712]/90 backdrop-blur-md py-4 px-4 text-center text-xs text-slate-400 font-mono relative z-10">
             <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-              <span className="text-cyan-400/90 font-semibold tracking-wider">
+              <span className="text-cyan-400/90 font-display font-bold uppercase tracking-wider text-[11px]">
                 AMDSF — AGENTIC MULTI-DOMAIN SPACE MISSION DECISION SUPPORT FRAMEWORK
               </span>
-              <span className="text-[11px] text-slate-500">
-                Autonomous Multi-Agent Aerospace Intelligence Engine
+              <span className="text-[10px] text-slate-500 font-mono tracking-widest uppercase">
+                CLPS Cislunar & LEO Mission Architecture
               </span>
             </div>
           </footer>

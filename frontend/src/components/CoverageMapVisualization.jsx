@@ -1,7 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import MissionMap from './MissionMap';
+import CoverageGlobe3D from './CoverageGlobe3D';
+import { Globe, Map as MapIcon } from 'lucide-react';
 
 export default function CoverageMapVisualization({ coverage = {}, mission = {}, mapData = null, status = 'NOT_RUN' }) {
+  const [viewMode, setViewMode] = useState('3d'); // '3d' | '2d'
   const details = coverage?.details || {};
   const target = mission?.target || {};
   const isCompleted = status !== 'NOT_RUN' && status !== 'RUNNING' && Boolean(coverage?.status);
@@ -122,8 +125,53 @@ export default function CoverageMapVisualization({ coverage = {}, mission = {}, 
       </div>
 
       {effectiveMapData ? (
-        <div className="bg-black/75 border border-cyan-500/40 rounded-2xl p-4">
-          <MissionMap mapData={effectiveMapData} missionName={mission?.mission_name} />
+        <div className="bg-black/75 border border-cyan-500/40 rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10 font-mono text-xs">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+              <span className="font-display font-bold uppercase text-white tracking-wider">
+                {viewMode === '3d' ? '3D SGP4 ORBITAL COVERAGE GLOBE' : '2D MERCATOR GROUND TRACK MAP'}
+              </span>
+            </div>
+
+            {/* View Mode Toggle */}
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#070d1b] border border-white/10">
+              <button
+                type="button"
+                onClick={() => setViewMode('3d')}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                  viewMode === '3d'
+                    ? 'bg-cyan-950/80 text-cyan-300 border border-cyan-500/40 shadow-[0_0_8px_rgba(0,242,254,0.25)]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>3D GLOBE</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('2d')}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                  viewMode === '2d'
+                    ? 'bg-cyan-950/80 text-cyan-300 border border-cyan-500/40 shadow-[0_0_8px_rgba(0,242,254,0.25)]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+                <span>2D MAP</span>
+              </button>
+            </div>
+          </div>
+
+          {viewMode === '3d' ? (
+            <CoverageGlobe3D
+              mapData={effectiveMapData}
+              coverage={coverage}
+              mission={mission}
+            />
+          ) : (
+            <MissionMap mapData={effectiveMapData} missionName={mission?.mission_name} />
+          )}
         </div>
       ) : (
         <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-6 text-center text-sm text-amber-200">
