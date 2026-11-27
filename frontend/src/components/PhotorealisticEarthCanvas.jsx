@@ -396,7 +396,7 @@ export default function PhotorealisticEarthCanvas({
       {/* Top Status Banner */}
       <div className="absolute top-3 left-3 pointer-events-none z-10 hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#030712]/90 border border-cyan-500/30 text-[10px] font-mono text-cyan-300 backdrop-blur-md">
         <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_8px_#00f2fe]" />
-        <span>NASA BLUE MARBLE PHOTOREALISTIC CELESTIAL EARTH</span>
+        <span>CELESTIAL EARTH</span>
       </div>
 
       {/* Interaction Hint */}
