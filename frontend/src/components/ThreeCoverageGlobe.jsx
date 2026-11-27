@@ -13,6 +13,7 @@ import {
   Wifi,
   MapPin,
   Compass,
+  Eye,
   CheckCircle2,
   Activity
 } from 'lucide-react';
@@ -34,11 +35,91 @@ const GROUND_STATIONS = [
 ];
 
 /**
+ * Creates an anti-aliased glowing waypoint dot texture via 2D Canvas.
+ */
+function createWaypointTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.3, 'rgba(34, 211, 238, 0.95)');
+  grad.addColorStop(0.65, 'rgba(6, 182, 212, 0.45)');
+  grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(32, 32, 30, 0, Math.PI * 2);
+  ctx.fill();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/**
+ * Constructs a 3D polygonal ribbon mesh along a spherical path.
+ * Solves the WebGL 1-pixel line limitation by generating real 3D geometry
+ * of explicit physical width that conforms smoothly to the sphere's curvature.
+ */
+function createTrackRibbonGeometry(points, halfWidth, radius) {
+  const vertices = [];
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const p1 = points[i];
+    const p2 = points[i + 1];
+
+    const latRad1 = (p1.lat * Math.PI) / 180;
+    const lonRad1 = (p1.lon * Math.PI) / 180;
+    const v1 = new THREE.Vector3(
+      radius * Math.cos(latRad1) * Math.sin(lonRad1),
+      radius * Math.sin(latRad1),
+      radius * Math.cos(latRad1) * Math.cos(lonRad1)
+    );
+
+    const latRad2 = (p2.lat * Math.PI) / 180;
+    const lonRad2 = (p2.lon * Math.PI) / 180;
+    const v2 = new THREE.Vector3(
+      radius * Math.cos(latRad2) * Math.sin(lonRad2),
+      radius * Math.sin(latRad2),
+      radius * Math.cos(latRad2) * Math.cos(lonRad2)
+    );
+
+    const normal = v1.clone().normalize();
+    const tangent = new THREE.Vector3().subVectors(v2, v1).normalize();
+    const binormal = new THREE.Vector3().crossVectors(tangent, normal).normalize().multiplyScalar(halfWidth);
+
+    const l1 = v1.clone().add(binormal).normalize().multiplyScalar(radius);
+    const r1 = v1.clone().sub(binormal).normalize().multiplyScalar(radius);
+    const l2 = v2.clone().add(binormal).normalize().multiplyScalar(radius);
+    const r2 = v2.clone().sub(binormal).normalize().multiplyScalar(radius);
+
+    // Quad (l1, r1, l2) and (r1, r2, l2)
+    vertices.push(
+      l1.x, l1.y, l1.z,
+      r1.x, r1.y, r1.z,
+      l2.x, l2.y, l2.z,
+
+      r1.x, r1.y, r1.z,
+      r2.x, r2.y, r2.z,
+      l2.x, l2.y, l2.z
+    );
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  return geo;
+}
+
+/**
  * ThreeCoverageGlobe
  * Ultra-Photorealistic 3D WebGL Satellite Coverage & Earth Observation Engine:
- * - NASA Blue & Black Marble Earth with Rayleigh Scattering limb and 3D clouds
- * - Authentic SGP4 Ground Track Paths draped directly over the rotating Earth terrain
- * - Illuminated Optical/SAR Sensor Swath Corridor ribbon along the ground track
+ * - High-Visibility 3D SGP4 Ground Track Ribbons (Bold neon core + radiant halo)
+ * - Elevated above clouds (R = 1.018) to completely eliminate cloud occlusion & z-fighting
+ * - Multi-pass orbital coverage with adjacent pass ground tracks
+ * - Illuminated Optical/SAR Sensor Swath Corridor with glowing border lines
  * - Active Keplerian orbit track in space with 3D solar-winged spacecraft
  * - Dynamic Optical/SAR Sensor Footprint Cone and animated Sub-Satellite Ground Cursor
  * - Observation Target coordinate pinpoint with pulsing acquisition reticle
@@ -53,7 +134,6 @@ export default function ThreeCoverageGlobe({
 }) {
   const mountRef = useRef(null);
   const [autoRotate, setAutoRotate] = useState(true);
-  const [showGroundStations, setShowGroundStations] = useState(true);
   const [selectedStation, setSelectedStation] = useState(null);
 
   // References
@@ -155,6 +235,7 @@ export default function ThreeCoverageGlobe({
     const nightTex = textureLoader.load(earthLightsUrl);
     const specTex = textureLoader.load(earthSpecularUrl);
     const cloudsTex = textureLoader.load(earthCloudsUrl);
+    const waypointTex = createWaypointTexture();
 
     dayTex.colorSpace = THREE.SRGBColorSpace;
     nightTex.colorSpace = THREE.SRGBColorSpace;
@@ -174,19 +255,19 @@ export default function ThreeCoverageGlobe({
     scene.add(earthMesh);
     earthMeshRef.current = earthMesh;
 
-    // Clouds
-    const cloudsGeo = new THREE.SphereGeometry(1.014, 64, 64);
+    // Clouds (Set slightly lower at R = 1.011 so ground tracks at 1.018 float distinctly above them)
+    const cloudsGeo = new THREE.SphereGeometry(1.011, 64, 64);
     const cloudsMat = new THREE.MeshStandardMaterial({
       map: cloudsTex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.65,
       blending: THREE.AdditiveBlending,
     });
     const cloudsMesh = new THREE.Mesh(cloudsGeo, cloudsMat);
     scene.add(cloudsMesh);
     cloudsMeshRef.current = cloudsMesh;
 
-    // Atmosphere Glow (FrontSide, Clamp-Safe, No NaN!)
+    // Atmosphere Glow (FrontSide, Clamp-Safe)
     const atmoGeo = new THREE.SphereGeometry(1.045, 64, 64);
     const atmoMat = new THREE.ShaderMaterial({
       vertexShader: `
@@ -211,8 +292,8 @@ export default function ThreeCoverageGlobe({
     const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
     scene.add(atmoMesh);
 
-    // 5. SGP4 GROUND TRACK PATHS DRAPED OVER EARTH (THE VISIBLE PATH FIX!)
-    const R_TRACK = 1.004; // Draped just above surface
+    // 5. HIGH-VISIBILITY SGP4 GROUND TRACK RIBBONS (ELEVATED AT R = 1.018 ABOVE CLOUDS)
+    const R_TRACK = 1.018; // Elevated cleanly above clouds (1.011) and terrain (1.000)
     const groundTrackGroup = new THREE.Group();
 
     // Extract or synthesize ground track passes
@@ -226,7 +307,6 @@ export default function ThreeCoverageGlobe({
     let trackPasses = [];
 
     if (rawTrack && rawTrack.length > 0) {
-      // User or backend provided points
       const points = [];
       for (const pt of rawTrack) {
         if (Array.isArray(pt)) {
@@ -243,10 +323,9 @@ export default function ThreeCoverageGlobe({
       }
     }
 
-    // Always ensure full multi-orbit SGP4 ground track coverage
+    // Always ensure multi-orbit SGP4 ground track coverage
     if (trackPasses.length === 0) {
-      const stepsPerOrbit = 180;
-      const numOrbits = 3;
+      const stepsPerOrbit = 240;
       const orbitPeriodMin = 95.6;
       const earthRotPerOrbitDeg = (orbitPeriodMin / 1436) * 360; // ~23.97 deg
 
@@ -265,7 +344,26 @@ export default function ThreeCoverageGlobe({
       }
     }
 
-    // Helper: lat/lon to 3D Cartesian on draped track sphere
+    // Split continuous points into anti-meridian safe segments
+    const splitIntoSegments = (pts) => {
+      const segments = [];
+      let cur = [];
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (cur.length > 0) {
+          const prev = pts[i - 1];
+          if (Math.abs(p.lon - prev.lon) > 180) {
+            if (cur.length > 1) segments.push(cur);
+            cur = [];
+          }
+        }
+        cur.push(p);
+      }
+      if (cur.length > 1) segments.push(cur);
+      return segments;
+    };
+
+    // Helper: lat/lon to 3D Cartesian
     const latLonTo3D = (lat, lon, r = R_TRACK) => {
       const latRad = (lat * Math.PI) / 180;
       const lonRad = (lon * Math.PI) / 180;
@@ -276,112 +374,117 @@ export default function ThreeCoverageGlobe({
       );
     };
 
-    // Draw Ground Track Line Segments on Earth
+    // Render Ground Tracks:
+    // Uses real 3D ribbon geometry with explicit width + outer radiant glow
     trackPasses.forEach((pass) => {
       const { points, isPrimary } = pass;
-      const segments = [];
-      let curSeg = [];
-
-      for (let i = 0; i < points.length; i++) {
-        const p = points[i];
-        if (curSeg.length > 0) {
-          const prev = points[i - 1];
-          // Break line on anti-meridian wrap (+180 to -180 jump) so line doesn't cut through Earth core
-          if (Math.abs(p.lon - prev.lon) > 180) {
-            if (curSeg.length > 1) segments.push(curSeg);
-            curSeg = [];
-          }
-        }
-        curSeg.push(latLonTo3D(p.lat, p.lon, isPrimary ? R_TRACK : R_TRACK * 0.999));
-      }
-      if (curSeg.length > 1) segments.push(curSeg);
+      const segments = splitIntoSegments(points);
 
       segments.forEach((segPts) => {
-        const segGeo = new THREE.BufferGeometry().setFromPoints(segPts);
-        const segMat = new THREE.LineBasicMaterial({
+        // 1. Core Bright Ribbon (Bold, visible physical width)
+        const coreGeo = createTrackRibbonGeometry(segPts, isPrimary ? 0.0055 : 0.0035, R_TRACK);
+        const coreMat = new THREE.MeshBasicMaterial({
           color: isPrimary ? 0x00f2fe : 0x0284c7,
-          transparent: true,
-          opacity: isPrimary ? 0.95 : 0.45,
-          linewidth: isPrimary ? 2.5 : 1.2,
-        });
-        const line = new THREE.Line(segGeo, segMat);
-        groundTrackGroup.add(line);
-      });
-    });
-
-    // 6. SWATH CORRIDOR RIBBON (Translucent corridor draped along primary pass)
-    const primaryPass = trackPasses.find((p) => p.isPrimary) || trackPasses[0];
-    if (primaryPass && primaryPass.points.length > 2) {
-      const pts = primaryPass.points;
-      const halfSwathRad = (swathKm / (2 * 6371)) * 0.75; // Angled ribbon width
-
-      const swathVertices = [];
-      for (let i = 0; i < pts.length - 1; i++) {
-        const p1 = pts[i];
-        const p2 = pts[i + 1];
-        if (Math.abs(p1.lon - p2.lon) > 180) continue; // Skip anti-meridian seam
-
-        const v1 = latLonTo3D(p1.lat, p1.lon, R_TRACK * 1.0005);
-        const v2 = latLonTo3D(p2.lat, p2.lon, R_TRACK * 1.0005);
-        const tangent = new THREE.Vector3().subVectors(v2, v1).normalize();
-        const normal = v1.clone().normalize();
-        const perp = new THREE.Vector3().crossVectors(tangent, normal).normalize().multiplyScalar(halfSwathRad);
-
-        const left1 = v1.clone().add(perp);
-        const right1 = v1.clone().sub(perp);
-        const left2 = v2.clone().add(perp);
-        const right2 = v2.clone().sub(perp);
-
-        // Quad triangles (left1, right1, left2, right1, right2, left2)
-        swathVertices.push(
-          left1.x, left1.y, left1.z,
-          right1.x, right1.y, right1.z,
-          left2.x, left2.y, left2.z,
-          right1.x, right1.y, right1.z,
-          right2.x, right2.y, right2.z,
-          left2.x, left2.y, left2.z
-        );
-      }
-
-      if (swathVertices.length > 0) {
-        const swathGeo = new THREE.BufferGeometry();
-        swathGeo.setAttribute('position', new THREE.Float32BufferAttribute(swathVertices, 3));
-        const swathMat = new THREE.MeshBasicMaterial({
-          color: 0x06b6d4,
-          transparent: true,
-          opacity: 0.18,
           side: THREE.DoubleSide,
+          transparent: true,
+          opacity: isPrimary ? 1.0 : 0.6,
+          depthWrite: false,
+        });
+        groundTrackGroup.add(new THREE.Mesh(coreGeo, coreMat));
+
+        // 2. Outer Radiant Glow Halo
+        const glowGeo = createTrackRibbonGeometry(segPts, isPrimary ? 0.015 : 0.009, R_TRACK * 0.9995);
+        const glowMat = new THREE.MeshBasicMaterial({
+          color: isPrimary ? 0x06b6d4 : 0x0369a1,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: isPrimary ? 0.6 : 0.35,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
-        const swathMesh = new THREE.Mesh(swathGeo, swathMat);
-        groundTrackGroup.add(swathMesh);
-      }
+        groundTrackGroup.add(new THREE.Mesh(glowGeo, glowMat));
+
+        // 3. Sparkline Waypoint Radar Dots spaced along primary path
+        if (isPrimary && segPts.length > 6) {
+          const wpPositions = [];
+          for (let k = 0; k < segPts.length; k += 4) {
+            const p = segPts[k];
+            const v = latLonTo3D(p.lat, p.lon, R_TRACK * 1.001);
+            wpPositions.push(v.x, v.y, v.z);
+          }
+          const wpGeo = new THREE.BufferGeometry();
+          wpGeo.setAttribute('position', new THREE.Float32BufferAttribute(wpPositions, 3));
+          const wpMat = new THREE.PointsMaterial({
+            size: 6.0,
+            sizeAttenuation: false,
+            map: waypointTex,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          groundTrackGroup.add(new THREE.Points(wpGeo, wpMat));
+        }
+      });
+    });
+
+    // 6. ILLUMINATED OPTICAL/SAR SWATH CORRIDOR (Bold Translucent Swath)
+    const primaryPass = trackPasses.find((p) => p.isPrimary) || trackPasses[0];
+    if (primaryPass && primaryPass.points.length > 2) {
+      const segments = splitIntoSegments(primaryPass.points);
+      const halfSwathRad = Math.max(0.025, Math.min(0.09, (swathKm / (2 * 6371))));
+
+      segments.forEach((segPts) => {
+        const swathGeo = createTrackRibbonGeometry(segPts, halfSwathRad, R_TRACK * 0.998);
+        const swathMat = new THREE.MeshBasicMaterial({
+          color: 0x06b6d4,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.32,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        groundTrackGroup.add(new THREE.Mesh(swathGeo, swathMat));
+
+        // Swath Outer Border Lines
+        const borderLeftGeo = createTrackRibbonGeometry(segPts, 0.002, R_TRACK * 0.999);
+        const borderMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.75,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        groundTrackGroup.add(new THREE.Mesh(borderLeftGeo, borderMat));
+      });
     }
 
-    // Attach ground track and swath to Earth mesh so it rotates naturally with terrain
+    // Attach ground track group to Earth mesh so it rotates naturally with terrain
     earthMesh.add(groundTrackGroup);
 
     // 7. OBSERVATION TARGET LOCATION PIN & ACCESS FOOTPRINT (On Earth surface)
     const targetGroup = new THREE.Group();
-    const tPos = latLonTo3D(targetLat, targetLon, 1.005);
+    const tPos = latLonTo3D(targetLat, targetLon, R_TRACK * 1.002);
     targetGroup.position.copy(tPos);
     targetGroup.lookAt(tPos.clone().multiplyScalar(2));
 
     // Target Ring
-    const pinGeo = new THREE.RingGeometry(0.02, 0.045, 24);
+    const pinGeo = new THREE.RingGeometry(0.024, 0.052, 24);
     const pinMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
     targetGroup.add(new THREE.Mesh(pinGeo, pinMat));
+
     // Center point
-    const pinCenterGeo = new THREE.CircleGeometry(0.012, 16);
+    const pinCenterGeo = new THREE.CircleGeometry(0.015, 16);
     const pinCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     targetGroup.add(new THREE.Mesh(pinCenterGeo, pinCenterMat));
+
     // Pulsing target footprint perimeter
-    const reqFootprintGeo = new THREE.RingGeometry(0.06, 0.066, 32);
+    const reqFootprintGeo = new THREE.RingGeometry(0.075, 0.084, 32);
     const reqFootprintMat = new THREE.MeshBasicMaterial({
       color: 0x10b981,
       transparent: true,
-      opacity: 0.7,
+      opacity: 0.85,
       side: THREE.DoubleSide,
     });
     const reqFootprintMesh = new THREE.Mesh(reqFootprintGeo, reqFootprintMat);
@@ -391,11 +494,11 @@ export default function ThreeCoverageGlobe({
     // 8. GLOBAL GROUND STATIONS (Pins on Earth surface)
     GROUND_STATIONS.forEach((gs) => {
       const gsGroup = new THREE.Group();
-      const gPos = latLonTo3D(gs.lat, gs.lon, 1.005);
+      const gPos = latLonTo3D(gs.lat, gs.lon, R_TRACK * 1.001);
       gsGroup.position.copy(gPos);
       gsGroup.lookAt(gPos.clone().multiplyScalar(2));
 
-      const gsMarker = new THREE.CircleGeometry(0.018, 16);
+      const gsMarker = new THREE.CircleGeometry(0.02, 16);
       const gsMat = new THREE.MeshBasicMaterial({ color: 0x00f2fe, side: THREE.DoubleSide });
       gsGroup.add(new THREE.Mesh(gsMarker, gsMat));
       earthMesh.add(gsGroup);
@@ -446,7 +549,7 @@ export default function ThreeCoverageGlobe({
     const coneMat = new THREE.MeshBasicMaterial({
       color: 0x00f2fe,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.25,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -456,11 +559,11 @@ export default function ThreeCoverageGlobe({
     sensorConeRef.current = sensorCone;
 
     // Sub-satellite ground footprint cursor (On surface)
-    const cursorGeo = new THREE.RingGeometry(coneRadius * 0.4, coneRadius * 0.5, 24);
+    const cursorGeo = new THREE.RingGeometry(coneRadius * 0.45, coneRadius * 0.58, 24);
     const cursorMat = new THREE.MeshBasicMaterial({
       color: 0x00f2fe,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.9,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
@@ -468,7 +571,7 @@ export default function ThreeCoverageGlobe({
     scene.add(subSatCursor);
     subSatCursorRef.current = subSatCursor;
 
-    // Telemetry Uplink/Downlink Laser Beam
+    // Telemetry Laser Beam
     const beamGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0, 0),
       new THREE.Vector3(0, 0, 0)
@@ -476,7 +579,7 @@ export default function ThreeCoverageGlobe({
     const beamMat = new THREE.LineBasicMaterial({
       color: 0x10b981,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.85,
     });
     const beamLine = new THREE.Line(beamGeo, beamMat);
     scene.add(beamLine);
@@ -535,7 +638,7 @@ export default function ThreeCoverageGlobe({
 
       // Project Sensor Cone pointing straight down from satellite toward Earth center
       const subSatNorm = new THREE.Vector3(sx, sy, sz).normalize();
-      const surfPos = subSatNorm.clone().multiplyScalar(1.005);
+      const surfPos = subSatNorm.clone().multiplyScalar(R_TRACK * 1.002);
       const coneCenter = subSatNorm.clone().multiplyScalar(1.0 + coneHeight * 0.5);
 
       if (sensorConeRef.current) {
@@ -664,7 +767,7 @@ export default function ThreeCoverageGlobe({
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* TOP SCIENTIFIC HUD OVERLAY */}
-      <div className="absolute top-3.5 left-4 pointer-events-none z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/80 border border-cyan-500/35 text-[10px] font-mono text-cyan-300 backdrop-blur-md shadow-lg">
+      <div className="absolute top-3.5 left-4 pointer-events-none z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/85 border border-cyan-500/40 text-[10px] font-mono text-cyan-300 backdrop-blur-md shadow-lg">
         <Radio className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
         <span className="font-bold tracking-wider uppercase">
           SGP4 GROUND TRACK • {swathKm} KM SWATH CORRIDOR
