@@ -16,6 +16,8 @@ import {
   X,
   Compass,
   CheckCircle2,
+  Maximize2,
+  Minimize2,
   Zap
 } from 'lucide-react';
 import { playClick } from '../utils/spaceAudio';
@@ -37,8 +39,6 @@ const SAMPLE_DEBRIS_OBJECTS = [
 
 /**
  * Creates a circular radar point sprite texture via 2D Canvas.
- * Prevents WebGL square point billboard artifacts by providing an anti-aliased,
- * glowing circular radar dot profile with a smooth alpha falloff.
  */
 function createRadarDotTexture() {
   const canvas = document.createElement('canvas');
@@ -73,7 +73,8 @@ function createRadarDotTexture() {
  * - High-priority Conjunction Hazard Object (COSMOS 1408) with intersecting orbital track
  * - Dynamic Collision Avoidance Maneuver (CAM) prograde thruster deflection arc
  * - Kessler Cascade fragmentation cloud with soft glowing particle dispersion
- * - Interactive multi-touch & mouse drag rotation with momentum decay, auto-rotation, and zoom
+ * - 360° Omnidirectional 3D Camera Orbit (entire space debris shell is 3D accessible)
+ * - Full-screen immersive mission control mode
  */
 export default function ThreeDebrisGlobe({
   debris = {},
@@ -82,9 +83,11 @@ export default function ThreeDebrisGlobe({
   height = '520px',
   onSelectObject,
 }) {
+  const containerRef = useRef(null);
   const mountRef = useRef(null);
   const [selectedDebris, setSelectedDebris] = useState(null);
   const [autoRotate, setAutoRotate] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // References
   const sceneRef = useRef(null);
@@ -99,15 +102,50 @@ export default function ThreeDebrisGlobe({
   const camArcRef = useRef(null);
   const kesslerGroupRef = useRef(null);
 
-  // Interaction
+  // 3D Spherical Orbit Camera Navigation (Entire space is accessible)
+  const sphericalRef = useRef({
+    radius: 4.4,
+    theta: 0.0,
+    phi: Math.PI * 0.45,
+  });
+  const momentumRef = useRef({ theta: 0.0016, phi: 0 });
   const isDraggingRef = useRef(false);
-  const previousMousePositionRef = useRef({ x: 0, y: 0 });
-  const momentumRef = useRef({ x: 0.0012, y: 0 });
+  const prevPointerRef = useRef({ x: 0, y: 0 });
   const autoRotateRef = useRef(true);
   autoRotateRef.current = autoRotate;
 
   const altKm = mission?.orbit?.altitude_km || 550;
   const incDeg = mission?.orbit?.inclination_deg || 97.6;
+
+  // Toggle Fullscreen mode
+  const toggleFullscreen = () => {
+    playClick();
+    const elem = containerRef.current;
+    if (!elem) return;
+
+    if (!document.fullscreenElement) {
+      if (elem.requestFullscreen) {
+        elem.requestFullscreen().catch(() => setIsFullscreen(!isFullscreen));
+      } else {
+        setIsFullscreen(!isFullscreen);
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => setIsFullscreen(false));
+      } else {
+        setIsFullscreen(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 100);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -121,7 +159,6 @@ export default function ThreeDebrisGlobe({
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 1000);
-    camera.position.set(0, 0, 4.4);
     cameraRef.current = camera;
 
     // 2. WEBGL RENDERER
@@ -140,12 +177,12 @@ export default function ThreeDebrisGlobe({
 
     // 3. 3D DEEP SPACE STARFIELD
     const starGeometry = new THREE.BufferGeometry();
-    const starCount = 2600;
+    const starCount = 2800;
     const starPositions = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
 
     for (let i = 0; i < starCount; i++) {
-      const radius = THREE.MathUtils.randFloat(75, 210);
+      const radius = THREE.MathUtils.randFloat(75, 220);
       const theta = THREE.MathUtils.randFloat(0, Math.PI * 2);
       const phi = THREE.MathUtils.randFloat(0, Math.PI);
 
@@ -212,6 +249,7 @@ export default function ThreeDebrisGlobe({
       transparent: true,
       opacity: 0.72,
       blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
     const cloudsMesh = new THREE.Mesh(cloudsGeo, cloudsMat);
     scene.add(cloudsMesh);
@@ -238,6 +276,7 @@ export default function ThreeDebrisGlobe({
       blending: THREE.AdditiveBlending,
       side: THREE.FrontSide,
       transparent: true,
+      depthWrite: false,
     });
     const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
     scene.add(atmoMesh);
@@ -257,14 +296,10 @@ export default function ThreeDebrisGlobe({
     const debSpeeds = new Float32Array(debCount);
 
     for (let i = 0; i < debCount; i++) {
-      // Semi-major axis (altitude normalized between 1.08 and 1.30 = 500-1200 km)
       const r = THREE.MathUtils.randFloat(1.08, 1.28);
-      // Realistic inclinations: polar, sun-sync, ISS 51.6 deg, etc.
       const inc = THREE.MathUtils.randFloat(28, 102) * (Math.PI / 180);
-      // Uniformly distributed Right Ascension of Ascending Node (RAAN)
       const node = THREE.MathUtils.randFloat(0, Math.PI * 2);
       const meanAnomaly = THREE.MathUtils.randFloat(0, Math.PI * 2);
-      // Mean motion (angular velocity)
       const speed = THREE.MathUtils.randFloat(0.003, 0.009) * (Math.random() > 0.5 ? 1 : -1);
 
       debRadii[i] = r;
@@ -276,31 +311,23 @@ export default function ThreeDebrisGlobe({
       debMeanAnomalies[i] = meanAnomaly;
       debSpeeds[i] = speed;
 
-      // Color coding:
-      // Most debris: cyber-cyan / pale silver radar returns
-      // 10% debris near mission altitude: amber warning
-      // 5% debris: crimson conjunction risk
       const isAltRisk = Math.abs(r - (1.0 + altKm / 3800)) < 0.02;
       const randVal = Math.random();
 
       if (isAltRisk && randVal > 0.6) {
-        // Crimson critical
         debColors[i * 3] = 0.98;
         debColors[i * 3 + 1] = 0.25;
         debColors[i * 3 + 2] = 0.35;
       } else if (isAltRisk && randVal > 0.3) {
-        // Amber warning
         debColors[i * 3] = 1.0;
         debColors[i * 3 + 1] = 0.72;
         debColors[i * 3 + 2] = 0.2;
       } else {
-        // Cold cyan/blue radar ping
         debColors[i * 3] = 0.38;
         debColors[i * 3 + 1] = 0.78;
         debColors[i * 3 + 2] = 0.98;
       }
 
-      // Initial positions
       const cosU = Math.cos(meanAnomaly);
       const sinU = Math.sin(meanAnomaly);
       debPositions[i * 3] = r * (debCosNodes[i] * cosU - debSinNodes[i] * sinU * debCosIncs[i]);
@@ -406,14 +433,14 @@ export default function ThreeDebrisGlobe({
     });
     scene.add(new THREE.Line(debOrbitGeo, debOrbitMat));
 
-    // Conjunction Debris Marker (Pulsing Red Radar Sphere)
+    // Conjunction Debris Marker
     const debMarkerGeo = new THREE.SphereGeometry(0.025, 16, 16);
     const debMarkerMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
     const debMarker = new THREE.Mesh(debMarkerGeo, debMarkerMat);
     scene.add(debMarker);
     conjunctionMeshRef.current = debMarker;
 
-    // Conjunction Target Reticle Ring
+    // Target reticle ring
     const reticleGeo = new THREE.RingGeometry(0.04, 0.05, 32);
     const reticleMat = new THREE.MeshBasicMaterial({
       color: 0xf43f5e,
@@ -424,7 +451,7 @@ export default function ThreeDebrisGlobe({
     const reticleMesh = new THREE.Mesh(reticleGeo, reticleMat);
     debMarker.add(reticleMesh);
 
-    // 8. 3D COLLISION RISK SPHERE (Only shown during CONJUNCTION mode)
+    // 8. 3D COLLISION RISK SPHERE
     const riskGeo = new THREE.SphereGeometry(0.09, 20, 20);
     const riskMat = new THREE.MeshBasicMaterial({
       color: 0xf43f5e,
@@ -494,7 +521,6 @@ export default function ThreeDebrisGlobe({
     earthMesh.rotation.y = -1.2;
     earthMesh.rotation.x = 0.22;
     cloudsMesh.rotation.y = -1.2;
-    cloudsMesh.rotation.x = 0.22;
 
     // 12. RENDER LOOP
     let clock = new THREE.Clock();
@@ -504,21 +530,31 @@ export default function ThreeDebrisGlobe({
       animFrameId = requestAnimationFrame(animate);
       const elapsedTime = clock.getElapsedTime();
 
+      // 3D Spherical Camera Orbit (The entire celestial debris area rotates in 3D!)
+      if (autoRotateRef.current && !isDraggingRef.current) {
+        sphericalRef.current.theta += 0.0016;
+      } else if (!isDraggingRef.current) {
+        sphericalRef.current.theta += momentumRef.current.theta;
+        sphericalRef.current.phi += momentumRef.current.phi;
+        sphericalRef.current.phi = Math.max(0.08, Math.min(Math.PI - 0.08, sphericalRef.current.phi));
+        momentumRef.current.theta *= 0.92;
+        momentumRef.current.phi *= 0.92;
+      }
+
+      const r = sphericalRef.current.radius;
+      const p = sphericalRef.current.phi;
+      const t = sphericalRef.current.theta;
+
+      camera.position.x = r * Math.sin(p) * Math.sin(t);
+      camera.position.y = r * Math.cos(p);
+      camera.position.z = r * Math.sin(p) * Math.cos(t);
+      camera.lookAt(0, 0, 0);
+
       // Earth & Cloud Rotations
       if (earthMeshRef.current) {
-        earthMeshRef.current.rotation.y += momentumRef.current.x;
-        earthMeshRef.current.rotation.x += momentumRef.current.y;
-
-        if (autoRotateRef.current && !isDraggingRef.current) {
-          earthMeshRef.current.rotation.y += 0.0016;
-        }
-
-        momentumRef.current.x *= 0.95;
-        momentumRef.current.y *= 0.95;
-
+        earthMeshRef.current.rotation.y += 0.0014;
         if (cloudsMeshRef.current) {
           cloudsMeshRef.current.rotation.y = earthMeshRef.current.rotation.y + elapsedTime * 0.0022;
-          cloudsMeshRef.current.rotation.x = earthMeshRef.current.rotation.x;
         }
       }
 
@@ -532,11 +568,11 @@ export default function ThreeDebrisGlobe({
           const u = meanAnomalies[i];
           const cosU = Math.cos(u);
           const sinU = Math.sin(u);
-          const r = radii[i];
+          const rDeb = radii[i];
 
-          positions[i * 3] = r * (cosNodes[i] * cosU - sinNodes[i] * sinU * cosIncs[i]);
-          positions[i * 3 + 1] = r * (sinNodes[i] * cosU + cosNodes[i] * sinU * cosIncs[i]);
-          positions[i * 3 + 2] = r * (sinU * sinIncs[i]);
+          positions[i * 3] = rDeb * (cosNodes[i] * cosU - sinNodes[i] * sinU * cosIncs[i]);
+          positions[i * 3 + 1] = rDeb * (sinNodes[i] * cosU + cosNodes[i] * sinU * cosIncs[i]);
+          positions[i * 3 + 2] = rDeb * (sinU * sinIncs[i]);
         }
         mesh.geometry.attributes.position.needsUpdate = true;
       }
@@ -556,7 +592,6 @@ export default function ThreeDebrisGlobe({
       }
 
       // Conjunction Debris Position
-      // If CONJUNCTION scenario, sync debris angle directly to satellite crossing point
       const debAngle = (elapsedTime * 0.35 + (simulationScenario === 'CONJUNCTION' ? 0.015 : 0.85)) % (Math.PI * 2);
       const rDeb = satAltNormalized * 0.995;
       const cosDebU = Math.cos(debAngle);
@@ -605,13 +640,13 @@ export default function ThreeDebrisGlobe({
     };
   }, [simulationScenario, altKm, incDeg]);
 
-  // Mouse & Touch Drag Handlers
+  // Pointer Drag Handlers (3D camera orbit around the entire orbital debris system)
   const handlePointerDown = (e) => {
     isDraggingRef.current = true;
     const clientX = e.clientX || (e.touches && e.touches[0].clientX) || 0;
     const clientY = e.clientY || (e.touches && e.touches[0].clientY) || 0;
-    previousMousePositionRef.current = { x: clientX, y: clientY };
-    momentumRef.current = { x: 0, y: 0 };
+    prevPointerRef.current = { x: clientX, y: clientY };
+    momentumRef.current = { theta: 0, phi: 0 };
   };
 
   const handlePointerMove = (e) => {
@@ -619,19 +654,16 @@ export default function ThreeDebrisGlobe({
     const clientX = e.clientX || (e.touches && e.touches[0].clientX) || 0;
     const clientY = e.clientY || (e.touches && e.touches[0].clientY) || 0;
 
-    const deltaX = clientX - previousMousePositionRef.current.x;
-    const deltaY = clientY - previousMousePositionRef.current.y;
+    const deltaX = clientX - prevPointerRef.current.x;
+    const deltaY = clientY - prevPointerRef.current.y;
+    const sensitivity = 0.0055;
 
-    const rotSpeed = 0.0055;
-    momentumRef.current = { x: deltaX * rotSpeed, y: deltaY * rotSpeed };
+    sphericalRef.current.theta -= deltaX * sensitivity;
+    sphericalRef.current.phi -= deltaY * sensitivity;
+    sphericalRef.current.phi = Math.max(0.08, Math.min(Math.PI - 0.08, sphericalRef.current.phi));
 
-    if (earthMeshRef.current) {
-      earthMeshRef.current.rotation.y += deltaX * rotSpeed;
-      earthMeshRef.current.rotation.x += deltaY * rotSpeed;
-      earthMeshRef.current.rotation.x = Math.max(-Math.PI * 0.45, Math.min(Math.PI * 0.45, earthMeshRef.current.rotation.x));
-    }
-
-    previousMousePositionRef.current = { x: clientX, y: clientY };
+    momentumRef.current = { theta: -deltaX * sensitivity, phi: -deltaY * sensitivity };
+    prevPointerRef.current = { x: clientX, y: clientY };
   };
 
   const handlePointerUp = () => {
@@ -639,35 +671,34 @@ export default function ThreeDebrisGlobe({
   };
 
   const handleWheel = (e) => {
-    if (!cameraRef.current) return;
     e.preventDefault();
     const zoomDelta = e.deltaY * 0.0025;
-    cameraRef.current.position.z = Math.max(2.4, Math.min(7.5, cameraRef.current.position.z + zoomDelta));
+    sphericalRef.current.radius = Math.max(2.4, Math.min(7.8, sphericalRef.current.radius + zoomDelta));
   };
 
   const handleZoomIn = () => {
-    if (!cameraRef.current) return;
     playClick();
-    cameraRef.current.position.z = Math.max(2.4, cameraRef.current.position.z - 0.6);
+    sphericalRef.current.radius = Math.max(2.4, sphericalRef.current.radius - 0.6);
   };
 
   const handleZoomOut = () => {
-    if (!cameraRef.current) return;
     playClick();
-    cameraRef.current.position.z = Math.min(7.5, cameraRef.current.position.z + 0.6);
+    sphericalRef.current.radius = Math.min(7.8, sphericalRef.current.radius + 0.6);
   };
 
   const handleReset = () => {
     playClick();
-    if (cameraRef.current) cameraRef.current.position.set(0, 0, 4.4);
-    if (earthMeshRef.current) earthMeshRef.current.rotation.set(0.22, -1.2, 0);
-    momentumRef.current = { x: 0, y: 0 };
+    sphericalRef.current = { radius: 4.4, theta: 0.0, phi: Math.PI * 0.45 };
+    momentumRef.current = { theta: 0, phi: 0 };
   };
 
   return (
     <div
-      className="relative w-full rounded-2xl bg-[#030612] border border-rose-500/35 overflow-hidden select-none flex items-center justify-center shadow-2xl shadow-rose-950/20 group"
-      style={{ height, touchAction: 'none' }}
+      ref={containerRef}
+      className={`relative w-full rounded-2xl bg-[#030612] border border-rose-500/35 overflow-hidden select-none flex items-center justify-center shadow-2xl shadow-rose-950/20 group transition-all duration-300 ${
+        isFullscreen ? 'fixed inset-0 z-50 rounded-none w-screen h-screen border-none' : ''
+      }`}
+      style={{ height: isFullscreen ? '100vh' : height, touchAction: 'none' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -769,7 +800,7 @@ export default function ThreeDebrisGlobe({
         </div>
       )}
 
-      {/* BOTTOM-RIGHT INTERACTIVE TOOLBAR */}
+      {/* BOTTOM-RIGHT INTERACTIVE TOOLBAR (ZOOM + RESET + FULLSCREEN) */}
       <div className="absolute bottom-3.5 right-4 z-10 flex items-center gap-1.5 bg-black/80 border border-white/15 p-1 rounded-xl backdrop-blur-md">
         <button
           type="button"
@@ -790,10 +821,19 @@ export default function ThreeDebrisGlobe({
         <button
           type="button"
           onClick={handleReset}
-          title="Reset View"
+          title="Reset Orbit Camera"
           className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+        <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title={isFullscreen ? 'Exit Full Screen' : 'Full Screen Simulation'}
+          className="p-1.5 rounded-lg text-rose-400 hover:text-rose-200 hover:bg-rose-950/60 transition cursor-pointer"
+        >
+          {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
         </button>
       </div>
     </div>

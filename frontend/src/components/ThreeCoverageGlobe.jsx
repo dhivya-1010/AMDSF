@@ -15,6 +15,8 @@ import {
   Compass,
   Eye,
   CheckCircle2,
+  Maximize2,
+  Minimize2,
   Activity
 } from 'lucide-react';
 import { playClick } from '../utils/spaceAudio';
@@ -61,8 +63,6 @@ function createWaypointTexture() {
 
 /**
  * Constructs a 3D polygonal ribbon mesh along a spherical path.
- * Solves the WebGL 1-pixel line limitation by generating real 3D geometry
- * of explicit physical width that conforms smoothly to the sphere's curvature.
  */
 function createTrackRibbonGeometry(points, halfWidth, radius) {
   const vertices = [];
@@ -96,7 +96,6 @@ function createTrackRibbonGeometry(points, halfWidth, radius) {
     const l2 = v2.clone().add(binormal).normalize().multiplyScalar(radius);
     const r2 = v2.clone().sub(binormal).normalize().multiplyScalar(radius);
 
-    // Quad (l1, r1, l2) and (r1, r2, l2)
     vertices.push(
       l1.x, l1.y, l1.z,
       r1.x, r1.y, r1.z,
@@ -124,7 +123,8 @@ function createTrackRibbonGeometry(points, halfWidth, radius) {
  * - Dynamic Optical/SAR Sensor Footprint Cone and animated Sub-Satellite Ground Cursor
  * - Observation Target coordinate pinpoint with pulsing acquisition reticle
  * - Global Ground Station Network with real-time 3D telemetry uplink/downlink laser beams
- * - Smooth 3D drag rotation with momentum, wheel zoom, and auto-rotation
+ * - 360° Omnidirectional 3D Camera Orbit (entire coverage area is 3D accessible)
+ * - Full-screen immersive mission control mode
  */
 export default function ThreeCoverageGlobe({
   mapData = null,
@@ -132,9 +132,11 @@ export default function ThreeCoverageGlobe({
   mission = {},
   height = '500px',
 }) {
+  const containerRef = useRef(null);
   const mountRef = useRef(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [selectedStation, setSelectedStation] = useState(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // References
   const sceneRef = useRef(null);
@@ -147,10 +149,15 @@ export default function ThreeCoverageGlobe({
   const subSatCursorRef = useRef(null);
   const telemetryBeamRef = useRef(null);
 
-  // Interaction
+  // 3D Spherical Orbit Camera Navigation (Entire space is accessible)
+  const sphericalRef = useRef({
+    radius: 4.3,
+    theta: 0.0,
+    phi: Math.PI * 0.45,
+  });
+  const momentumRef = useRef({ theta: 0.0016, phi: 0 });
   const isDraggingRef = useRef(false);
-  const previousMousePositionRef = useRef({ x: 0, y: 0 });
-  const momentumRef = useRef({ x: 0.0012, y: 0 });
+  const prevPointerRef = useRef({ x: 0, y: 0 });
   const autoRotateRef = useRef(true);
   autoRotateRef.current = autoRotate;
 
@@ -164,6 +171,36 @@ export default function ThreeCoverageGlobe({
   const incDeg = mission?.orbit?.inclination_deg || 97.6;
   const swathKm = mapData?.swath_width_km || coverage?.swath_width_km || 1020;
 
+  // Toggle Fullscreen mode
+  const toggleFullscreen = () => {
+    playClick();
+    const elem = containerRef.current;
+    if (!elem) return;
+
+    if (!document.fullscreenElement) {
+      if (elem.requestFullscreen) {
+        elem.requestFullscreen().catch(() => setIsFullscreen(!isFullscreen));
+      } else {
+        setIsFullscreen(!isFullscreen);
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => setIsFullscreen(false));
+      } else {
+        setIsFullscreen(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 100);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -176,7 +213,6 @@ export default function ThreeCoverageGlobe({
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 1000);
-    camera.position.set(0, 0, 4.3);
     cameraRef.current = camera;
 
     // 2. RENDERER
@@ -195,12 +231,12 @@ export default function ThreeCoverageGlobe({
 
     // 3. 3D DEEP SPACE STARFIELD
     const starGeometry = new THREE.BufferGeometry();
-    const starCount = 2400;
+    const starCount = 2600;
     const starPositions = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
 
     for (let i = 0; i < starCount; i++) {
-      const radius = THREE.MathUtils.randFloat(75, 210);
+      const radius = THREE.MathUtils.randFloat(75, 220);
       const theta = THREE.MathUtils.randFloat(0, Math.PI * 2);
       const phi = THREE.MathUtils.randFloat(0, Math.PI);
 
@@ -262,6 +298,7 @@ export default function ThreeCoverageGlobe({
       transparent: true,
       opacity: 0.65,
       blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
     const cloudsMesh = new THREE.Mesh(cloudsGeo, cloudsMat);
     scene.add(cloudsMesh);
@@ -288,12 +325,13 @@ export default function ThreeCoverageGlobe({
       blending: THREE.AdditiveBlending,
       side: THREE.FrontSide,
       transparent: true,
+      depthWrite: false,
     });
     const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
     scene.add(atmoMesh);
 
     // 5. HIGH-VISIBILITY SGP4 GROUND TRACK RIBBONS (ELEVATED AT R = 1.018 ABOVE CLOUDS)
-    const R_TRACK = 1.018; // Elevated cleanly above clouds (1.011) and terrain (1.000)
+    const R_TRACK = 1.018;
     const groundTrackGroup = new THREE.Group();
 
     // Extract or synthesize ground track passes
@@ -323,11 +361,10 @@ export default function ThreeCoverageGlobe({
       }
     }
 
-    // Always ensure multi-orbit SGP4 ground track coverage
     if (trackPasses.length === 0) {
       const stepsPerOrbit = 240;
       const orbitPeriodMin = 95.6;
-      const earthRotPerOrbitDeg = (orbitPeriodMin / 1436) * 360; // ~23.97 deg
+      const earthRotPerOrbitDeg = (orbitPeriodMin / 1436) * 360;
 
       for (let o = -1; o <= 1; o++) {
         const passPoints = [];
@@ -344,7 +381,6 @@ export default function ThreeCoverageGlobe({
       }
     }
 
-    // Split continuous points into anti-meridian safe segments
     const splitIntoSegments = (pts) => {
       const segments = [];
       let cur = [];
@@ -363,7 +399,6 @@ export default function ThreeCoverageGlobe({
       return segments;
     };
 
-    // Helper: lat/lon to 3D Cartesian
     const latLonTo3D = (lat, lon, r = R_TRACK) => {
       const latRad = (lat * Math.PI) / 180;
       const lonRad = (lon * Math.PI) / 180;
@@ -374,14 +409,12 @@ export default function ThreeCoverageGlobe({
       );
     };
 
-    // Render Ground Tracks:
-    // Uses real 3D ribbon geometry with explicit width + outer radiant glow
     trackPasses.forEach((pass) => {
       const { points, isPrimary } = pass;
       const segments = splitIntoSegments(points);
 
       segments.forEach((segPts) => {
-        // 1. Core Bright Ribbon (Bold, visible physical width)
+        // 1. Core Bright Ribbon
         const coreGeo = createTrackRibbonGeometry(segPts, isPrimary ? 0.0055 : 0.0035, R_TRACK);
         const coreMat = new THREE.MeshBasicMaterial({
           color: isPrimary ? 0x00f2fe : 0x0284c7,
@@ -428,7 +461,7 @@ export default function ThreeCoverageGlobe({
       });
     });
 
-    // 6. ILLUMINATED OPTICAL/SAR SWATH CORRIDOR (Bold Translucent Swath)
+    // 6. ILLUMINATED OPTICAL/SAR SWATH CORRIDOR
     const primaryPass = trackPasses.find((p) => p.isPrimary) || trackPasses[0];
     if (primaryPass && primaryPass.points.length > 2) {
       const segments = splitIntoSegments(primaryPass.points);
@@ -460,26 +493,22 @@ export default function ThreeCoverageGlobe({
       });
     }
 
-    // Attach ground track group to Earth mesh so it rotates naturally with terrain
     earthMesh.add(groundTrackGroup);
 
-    // 7. OBSERVATION TARGET LOCATION PIN & ACCESS FOOTPRINT (On Earth surface)
+    // 7. OBSERVATION TARGET LOCATION PIN & ACCESS FOOTPRINT
     const targetGroup = new THREE.Group();
     const tPos = latLonTo3D(targetLat, targetLon, R_TRACK * 1.002);
     targetGroup.position.copy(tPos);
     targetGroup.lookAt(tPos.clone().multiplyScalar(2));
 
-    // Target Ring
     const pinGeo = new THREE.RingGeometry(0.024, 0.052, 24);
     const pinMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
     targetGroup.add(new THREE.Mesh(pinGeo, pinMat));
 
-    // Center point
     const pinCenterGeo = new THREE.CircleGeometry(0.015, 16);
     const pinCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     targetGroup.add(new THREE.Mesh(pinCenterGeo, pinCenterMat));
 
-    // Pulsing target footprint perimeter
     const reqFootprintGeo = new THREE.RingGeometry(0.075, 0.084, 32);
     const reqFootprintMat = new THREE.MeshBasicMaterial({
       color: 0x10b981,
@@ -604,21 +633,31 @@ export default function ThreeCoverageGlobe({
       animFrameId = requestAnimationFrame(animate);
       const elapsedTime = clock.getElapsedTime();
 
+      // 3D Spherical Camera Orbit (The entire coverage area rotates in 3D!)
+      if (autoRotateRef.current && !isDraggingRef.current) {
+        sphericalRef.current.theta += 0.0016;
+      } else if (!isDraggingRef.current) {
+        sphericalRef.current.theta += momentumRef.current.theta;
+        sphericalRef.current.phi += momentumRef.current.phi;
+        sphericalRef.current.phi = Math.max(0.08, Math.min(Math.PI - 0.08, sphericalRef.current.phi));
+        momentumRef.current.theta *= 0.92;
+        momentumRef.current.phi *= 0.92;
+      }
+
+      const r = sphericalRef.current.radius;
+      const p = sphericalRef.current.phi;
+      const t = sphericalRef.current.theta;
+
+      camera.position.x = r * Math.sin(p) * Math.sin(t);
+      camera.position.y = r * Math.cos(p);
+      camera.position.z = r * Math.sin(p) * Math.cos(t);
+      camera.lookAt(0, 0, 0);
+
       // Earth & Cloud Rotations
       if (earthMeshRef.current) {
-        earthMeshRef.current.rotation.y += momentumRef.current.x;
-        earthMeshRef.current.rotation.x += momentumRef.current.y;
-
-        if (autoRotateRef.current && !isDraggingRef.current) {
-          earthMeshRef.current.rotation.y += 0.0016;
-        }
-
-        momentumRef.current.x *= 0.95;
-        momentumRef.current.y *= 0.95;
-
+        earthMeshRef.current.rotation.y += 0.0014;
         if (cloudsMeshRef.current) {
           cloudsMeshRef.current.rotation.y = earthMeshRef.current.rotation.y + elapsedTime * 0.0022;
-          cloudsMeshRef.current.rotation.x = earthMeshRef.current.rotation.x;
         }
       }
 
@@ -694,13 +733,13 @@ export default function ThreeCoverageGlobe({
     };
   }, [targetLat, targetLon, altKm, incDeg, swathKm, mapData, coverage]);
 
-  // Pointer drag controls
+  // Pointer Drag Handlers (Controls 3D camera orbit around the entire coverage system)
   const handlePointerDown = (e) => {
     isDraggingRef.current = true;
     const clientX = e.clientX || (e.touches && e.touches[0].clientX) || 0;
     const clientY = e.clientY || (e.touches && e.touches[0].clientY) || 0;
-    previousMousePositionRef.current = { x: clientX, y: clientY };
-    momentumRef.current = { x: 0, y: 0 };
+    prevPointerRef.current = { x: clientX, y: clientY };
+    momentumRef.current = { theta: 0, phi: 0 };
   };
 
   const handlePointerMove = (e) => {
@@ -708,19 +747,16 @@ export default function ThreeCoverageGlobe({
     const clientX = e.clientX || (e.touches && e.touches[0].clientX) || 0;
     const clientY = e.clientY || (e.touches && e.touches[0].clientY) || 0;
 
-    const deltaX = clientX - previousMousePositionRef.current.x;
-    const deltaY = clientY - previousMousePositionRef.current.y;
+    const deltaX = clientX - prevPointerRef.current.x;
+    const deltaY = clientY - prevPointerRef.current.y;
+    const sensitivity = 0.0055;
 
-    const rotSpeed = 0.0055;
-    momentumRef.current = { x: deltaX * rotSpeed, y: deltaY * rotSpeed };
+    sphericalRef.current.theta -= deltaX * sensitivity;
+    sphericalRef.current.phi -= deltaY * sensitivity;
+    sphericalRef.current.phi = Math.max(0.08, Math.min(Math.PI - 0.08, sphericalRef.current.phi));
 
-    if (earthMeshRef.current) {
-      earthMeshRef.current.rotation.y += deltaX * rotSpeed;
-      earthMeshRef.current.rotation.x += deltaY * rotSpeed;
-      earthMeshRef.current.rotation.x = Math.max(-Math.PI * 0.45, Math.min(Math.PI * 0.45, earthMeshRef.current.rotation.x));
-    }
-
-    previousMousePositionRef.current = { x: clientX, y: clientY };
+    momentumRef.current = { theta: -deltaX * sensitivity, phi: -deltaY * sensitivity };
+    prevPointerRef.current = { x: clientX, y: clientY };
   };
 
   const handlePointerUp = () => {
@@ -728,35 +764,34 @@ export default function ThreeCoverageGlobe({
   };
 
   const handleWheel = (e) => {
-    if (!cameraRef.current) return;
     e.preventDefault();
     const zoomDelta = e.deltaY * 0.0025;
-    cameraRef.current.position.z = Math.max(2.4, Math.min(7.5, cameraRef.current.position.z + zoomDelta));
+    sphericalRef.current.radius = Math.max(2.4, Math.min(7.8, sphericalRef.current.radius + zoomDelta));
   };
 
   const handleZoomIn = () => {
-    if (!cameraRef.current) return;
     playClick();
-    cameraRef.current.position.z = Math.max(2.4, cameraRef.current.position.z - 0.6);
+    sphericalRef.current.radius = Math.max(2.4, sphericalRef.current.radius - 0.6);
   };
 
   const handleZoomOut = () => {
-    if (!cameraRef.current) return;
     playClick();
-    cameraRef.current.position.z = Math.min(7.5, cameraRef.current.position.z + 0.6);
+    sphericalRef.current.radius = Math.min(7.8, sphericalRef.current.radius + 0.6);
   };
 
   const handleReset = () => {
     playClick();
-    if (cameraRef.current) cameraRef.current.position.set(0, 0, 4.3);
-    if (earthMeshRef.current) earthMeshRef.current.rotation.set(0.22, -1.4, 0);
-    momentumRef.current = { x: 0, y: 0 };
+    sphericalRef.current = { radius: 4.3, theta: 0.0, phi: Math.PI * 0.45 };
+    momentumRef.current = { theta: 0, phi: 0 };
   };
 
   return (
     <div
-      className="relative w-full rounded-2xl bg-[#030612] border border-cyan-500/35 overflow-hidden select-none flex items-center justify-center shadow-2xl shadow-cyan-950/20 group"
-      style={{ height, touchAction: 'none' }}
+      ref={containerRef}
+      className={`relative w-full rounded-2xl bg-[#030612] border border-cyan-500/35 overflow-hidden select-none flex items-center justify-center shadow-2xl shadow-cyan-950/20 group transition-all duration-300 ${
+        isFullscreen ? 'fixed inset-0 z-50 rounded-none w-screen h-screen border-none' : ''
+      }`}
+      style={{ height: isFullscreen ? '100vh' : height, touchAction: 'none' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -849,7 +884,7 @@ export default function ThreeCoverageGlobe({
         </div>
       )}
 
-      {/* BOTTOM-RIGHT INTERACTIVE TOOLBAR */}
+      {/* BOTTOM-RIGHT INTERACTIVE TOOLBAR (ZOOM + RESET + FULLSCREEN) */}
       <div className="absolute bottom-3.5 right-4 z-10 flex items-center gap-1.5 bg-black/80 border border-white/15 p-1 rounded-xl backdrop-blur-md">
         <button
           type="button"
@@ -870,10 +905,19 @@ export default function ThreeCoverageGlobe({
         <button
           type="button"
           onClick={handleReset}
-          title="Reset View"
+          title="Reset Orbit Camera"
           className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+        <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title={isFullscreen ? 'Exit Full Screen' : 'Full Screen Simulation'}
+          className="p-1.5 rounded-lg text-cyan-400 hover:text-cyan-200 hover:bg-cyan-950/60 transition cursor-pointer"
+        >
+          {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
         </button>
       </div>
     </div>

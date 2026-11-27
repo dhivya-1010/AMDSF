@@ -13,6 +13,8 @@ import {
   Target,
   Shield,
   Activity,
+  Maximize2,
+  Minimize2,
   Compass
 } from 'lucide-react';
 import { playClick } from '../utils/spaceAudio';
@@ -38,17 +40,20 @@ const LAUNCH_STAGES = [
  * - 3D Van Allen Radiation Belts (Inner Proton Torus & Outer Electron Torus)
  * - Stage Separation Burn Markers & Orbital Velocity Vector (v = 7.59 km/s)
  * - Animated Ascent Booster with dynamic rocket exhaust plume
- * - Smooth multi-touch & mouse drag rotation with momentum, wheel zoom, and auto-rotation
+ * - 360° Omnidirectional 3D Camera Orbit (entire launch staging geometry is 3D accessible)
+ * - Full-screen immersive mission control mode
  */
 export default function ThreeFeasibilityGlobe({
   mission = {},
   feasibility = {},
   height = '520px',
 }) {
+  const containerRef = useRef(null);
   const mountRef = useRef(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [showRadiationBelts, setShowRadiationBelts] = useState(true);
   const [selectedMilestone, setSelectedMilestone] = useState(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // References
   const sceneRef = useRef(null);
@@ -61,15 +66,50 @@ export default function ThreeFeasibilityGlobe({
   const innerBeltRef = useRef(null);
   const outerBeltRef = useRef(null);
 
-  // Interaction
+  // 3D Spherical Orbit Camera Navigation (Entire space is accessible)
+  const sphericalRef = useRef({
+    radius: 4.4,
+    theta: 0.0,
+    phi: Math.PI * 0.45,
+  });
+  const momentumRef = useRef({ theta: 0.0016, phi: 0 });
   const isDraggingRef = useRef(false);
-  const previousMousePositionRef = useRef({ x: 0, y: 0 });
-  const momentumRef = useRef({ x: 0.0012, y: 0 });
+  const prevPointerRef = useRef({ x: 0, y: 0 });
   const autoRotateRef = useRef(true);
   autoRotateRef.current = autoRotate;
 
   const altKm = mission?.orbit?.altitude_km || 550;
   const incDeg = mission?.orbit?.inclination_deg || 97.6;
+
+  // Toggle Fullscreen mode
+  const toggleFullscreen = () => {
+    playClick();
+    const elem = containerRef.current;
+    if (!elem) return;
+
+    if (!document.fullscreenElement) {
+      if (elem.requestFullscreen) {
+        elem.requestFullscreen().catch(() => setIsFullscreen(!isFullscreen));
+      } else {
+        setIsFullscreen(!isFullscreen);
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => setIsFullscreen(false));
+      } else {
+        setIsFullscreen(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      setTimeout(() => window.dispatchEvent(new Event('resize')), 100);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -83,7 +123,6 @@ export default function ThreeFeasibilityGlobe({
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 1000);
-    camera.position.set(0, 0, 4.4);
     cameraRef.current = camera;
 
     // 2. RENDERER
@@ -98,12 +137,12 @@ export default function ThreeFeasibilityGlobe({
 
     // 3. 3D DEEP SPACE STARFIELD
     const starGeometry = new THREE.BufferGeometry();
-    const starCount = 2500;
+    const starCount = 2600;
     const starPositions = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
 
     for (let i = 0; i < starCount; i++) {
-      const radius = THREE.MathUtils.randFloat(75, 210);
+      const radius = THREE.MathUtils.randFloat(75, 220);
       const theta = THREE.MathUtils.randFloat(0, Math.PI * 2);
       const phi = THREE.MathUtils.randFloat(0, Math.PI);
 
@@ -147,11 +186,11 @@ export default function ThreeFeasibilityGlobe({
     const earthMat = new THREE.MeshPhongMaterial({
       map: dayTex,
       specularMap: specTex,
-      specular: new THREE.Color(0x224466),
-      shininess: 25,
+      specular: new THREE.Color(0x336699),
+      shininess: 28,
       emissiveMap: nightTex,
       emissive: new THREE.Color(0xffe89a),
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.9,
     });
     const earthMesh = new THREE.Mesh(earthGeo, earthMat);
     scene.add(earthMesh);
@@ -164,12 +203,13 @@ export default function ThreeFeasibilityGlobe({
       transparent: true,
       opacity: 0.72,
       blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
     const cloudsMesh = new THREE.Mesh(cloudsGeo, cloudsMat);
     scene.add(cloudsMesh);
     cloudsMeshRef.current = cloudsMesh;
 
-    // Atmospheric Rayleigh Limb Glow (FrontSide, Clamp-Safe, No NaN!)
+    // Atmospheric Rayleigh Limb Glow (FrontSide, Clamp-Safe)
     const atmoGeo = new THREE.SphereGeometry(1.045, 64, 64);
     const atmoMat = new THREE.ShaderMaterial({
       vertexShader: `
@@ -190,12 +230,12 @@ export default function ThreeFeasibilityGlobe({
       blending: THREE.AdditiveBlending,
       side: THREE.FrontSide,
       transparent: true,
+      depthWrite: false,
     });
     const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
     scene.add(atmoMesh);
 
     // 5. 3D VAN ALLEN RADIATION BELTS (Toruses surrounding Earth)
-    // Inner Proton Belt (Dense pink/magenta torus: 1.45 Earth radii)
     const innerBeltGeo = new THREE.TorusGeometry(1.42, 0.16, 16, 64);
     const innerBeltMat = new THREE.MeshBasicMaterial({
       color: 0xec4899,
@@ -209,7 +249,6 @@ export default function ThreeFeasibilityGlobe({
     scene.add(innerBelt);
     innerBeltRef.current = innerBelt;
 
-    // Outer Electron Belt (Broad violet torus: 2.1 Earth radii)
     const outerBeltGeo = new THREE.TorusGeometry(2.05, 0.32, 16, 64);
     const outerBeltMat = new THREE.MeshBasicMaterial({
       color: 0x8b5cf6,
@@ -275,14 +314,12 @@ export default function ThreeFeasibilityGlobe({
 
     // 8. ANIMATED ASCENT ROCKET VEHICLE (Multi-Stage Rocket with Plume)
     const rocketGroup = new THREE.Group();
-    // Rocket Body
     const rBodyGeo = new THREE.CylinderGeometry(0.015, 0.02, 0.08, 16);
     const rBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
     const rBodyMesh = new THREE.Mesh(rBodyGeo, rBodyMat);
     rBodyMesh.rotation.x = Math.PI * 0.5;
     rocketGroup.add(rBodyMesh);
 
-    // Payload Fairing Cone
     const fairingGeo = new THREE.ConeGeometry(0.015, 0.035, 16);
     const fairingMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b });
     const fairingMesh = new THREE.Mesh(fairingGeo, fairingMat);
@@ -290,7 +327,6 @@ export default function ThreeFeasibilityGlobe({
     fairingMesh.rotation.x = Math.PI * 0.5;
     rocketGroup.add(fairingMesh);
 
-    // Fiery Exhaust Plume
     const plumeGeo = new THREE.ConeGeometry(0.02, 0.065, 16);
     plumeGeo.rotateX(-Math.PI * 0.5);
     const plumeMat = new THREE.MeshBasicMaterial({
@@ -308,7 +344,7 @@ export default function ThreeFeasibilityGlobe({
     rocketGroupRef.current = rocketGroup;
 
     // 9. LIGHTING
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
     scene.add(ambientLight);
     const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
     dirLight.position.set(6, 3, 6);
@@ -326,21 +362,31 @@ export default function ThreeFeasibilityGlobe({
       animFrameId = requestAnimationFrame(animate);
       const elapsedTime = clock.getElapsedTime();
 
+      // 3D Spherical Camera Orbit (The entire propulsion staging space rotates in 3D!)
+      if (autoRotateRef.current && !isDraggingRef.current) {
+        sphericalRef.current.theta += 0.0016;
+      } else if (!isDraggingRef.current) {
+        sphericalRef.current.theta += momentumRef.current.theta;
+        sphericalRef.current.phi += momentumRef.current.phi;
+        sphericalRef.current.phi = Math.max(0.08, Math.min(Math.PI - 0.08, sphericalRef.current.phi));
+        momentumRef.current.theta *= 0.92;
+        momentumRef.current.phi *= 0.92;
+      }
+
+      const r = sphericalRef.current.radius;
+      const p = sphericalRef.current.phi;
+      const t = sphericalRef.current.theta;
+
+      camera.position.x = r * Math.sin(p) * Math.sin(t);
+      camera.position.y = r * Math.cos(p);
+      camera.position.z = r * Math.sin(p) * Math.cos(t);
+      camera.lookAt(0, 0, 0);
+
       // Earth & Cloud Rotations
       if (earthMeshRef.current) {
-        earthMeshRef.current.rotation.y += momentumRef.current.x;
-        earthMeshRef.current.rotation.x += momentumRef.current.y;
-
-        if (autoRotateRef.current && !isDraggingRef.current) {
-          earthMeshRef.current.rotation.y += 0.0016;
-        }
-
-        momentumRef.current.x *= 0.95;
-        momentumRef.current.y *= 0.95;
-
+        earthMeshRef.current.rotation.y += 0.0014;
         if (cloudsMeshRef.current) {
           cloudsMeshRef.current.rotation.y = earthMeshRef.current.rotation.y + elapsedTime * 0.0022;
-          cloudsMeshRef.current.rotation.x = earthMeshRef.current.rotation.x;
         }
       }
 
@@ -350,14 +396,16 @@ export default function ThreeFeasibilityGlobe({
       const currPt = ascentPoints[idx];
       const nextPt = ascentPoints[Math.min(ascentCount - 1, idx + 1)];
 
-      if (rocketGroupRef.current && currPt && nextPt) {
+      if (rocketGroupRef.current && currPt) {
         rocketGroupRef.current.position.copy(currPt);
-        rocketGroupRef.current.lookAt(nextPt);
+        if (nextPt) {
+          rocketGroupRef.current.lookAt(nextPt);
+        }
 
-        // Exhaust flicker
+        // Exhaust plume flicker
         if (exhaustPlumeRef.current) {
-          const flicker = 1.0 + Math.sin(elapsedTime * 35) * 0.25;
-          exhaustPlumeRef.current.scale.set(flicker, flicker, flicker * 1.2);
+          const plumeFlicker = 0.85 + Math.sin(elapsedTime * 30) * 0.15;
+          exhaustPlumeRef.current.scale.set(plumeFlicker, plumeFlicker, plumeFlicker * 1.2);
         }
       }
 
@@ -385,13 +433,13 @@ export default function ThreeFeasibilityGlobe({
     };
   }, [altKm, incDeg]);
 
-  // Pointer drag controls
+  // Pointer Drag Handlers (Controls 3D camera orbit around the entire propulsion staging system)
   const handlePointerDown = (e) => {
     isDraggingRef.current = true;
     const clientX = e.clientX || (e.touches && e.touches[0].clientX) || 0;
     const clientY = e.clientY || (e.touches && e.touches[0].clientY) || 0;
-    previousMousePositionRef.current = { x: clientX, y: clientY };
-    momentumRef.current = { x: 0, y: 0 };
+    prevPointerRef.current = { x: clientX, y: clientY };
+    momentumRef.current = { theta: 0, phi: 0 };
   };
 
   const handlePointerMove = (e) => {
@@ -399,19 +447,16 @@ export default function ThreeFeasibilityGlobe({
     const clientX = e.clientX || (e.touches && e.touches[0].clientX) || 0;
     const clientY = e.clientY || (e.touches && e.touches[0].clientY) || 0;
 
-    const deltaX = clientX - previousMousePositionRef.current.x;
-    const deltaY = clientY - previousMousePositionRef.current.y;
+    const deltaX = clientX - prevPointerRef.current.x;
+    const deltaY = clientY - prevPointerRef.current.y;
+    const sensitivity = 0.0055;
 
-    const rotSpeed = 0.0055;
-    momentumRef.current = { x: deltaX * rotSpeed, y: deltaY * rotSpeed };
+    sphericalRef.current.theta -= deltaX * sensitivity;
+    sphericalRef.current.phi -= deltaY * sensitivity;
+    sphericalRef.current.phi = Math.max(0.08, Math.min(Math.PI - 0.08, sphericalRef.current.phi));
 
-    if (earthMeshRef.current) {
-      earthMeshRef.current.rotation.y += deltaX * rotSpeed;
-      earthMeshRef.current.rotation.x += deltaY * rotSpeed;
-      earthMeshRef.current.rotation.x = Math.max(-Math.PI * 0.45, Math.min(Math.PI * 0.45, earthMeshRef.current.rotation.x));
-    }
-
-    previousMousePositionRef.current = { x: clientX, y: clientY };
+    momentumRef.current = { theta: -deltaX * sensitivity, phi: -deltaY * sensitivity };
+    prevPointerRef.current = { x: clientX, y: clientY };
   };
 
   const handlePointerUp = () => {
@@ -419,35 +464,34 @@ export default function ThreeFeasibilityGlobe({
   };
 
   const handleWheel = (e) => {
-    if (!cameraRef.current) return;
     e.preventDefault();
     const zoomDelta = e.deltaY * 0.0025;
-    cameraRef.current.position.z = Math.max(2.4, Math.min(7.5, cameraRef.current.position.z + zoomDelta));
+    sphericalRef.current.radius = Math.max(2.4, Math.min(7.8, sphericalRef.current.radius + zoomDelta));
   };
 
   const handleZoomIn = () => {
-    if (!cameraRef.current) return;
     playClick();
-    cameraRef.current.position.z = Math.max(2.4, cameraRef.current.position.z - 0.6);
+    sphericalRef.current.radius = Math.max(2.4, sphericalRef.current.radius - 0.6);
   };
 
   const handleZoomOut = () => {
-    if (!cameraRef.current) return;
     playClick();
-    cameraRef.current.position.z = Math.min(7.5, cameraRef.current.position.z + 0.6);
+    sphericalRef.current.radius = Math.min(7.8, sphericalRef.current.radius + 0.6);
   };
 
   const handleReset = () => {
     playClick();
-    if (cameraRef.current) cameraRef.current.position.set(0, 0, 4.4);
-    if (earthMeshRef.current) earthMeshRef.current.rotation.set(0.22, -1.35, 0);
-    momentumRef.current = { x: 0, y: 0 };
+    sphericalRef.current = { radius: 4.4, theta: 0.0, phi: Math.PI * 0.45 };
+    momentumRef.current = { theta: 0, phi: 0 };
   };
 
   return (
     <div
-      className="relative w-full rounded-2xl bg-[#020510] border border-purple-500/35 overflow-hidden select-none flex items-center justify-center shadow-2xl shadow-purple-950/20 group"
-      style={{ height, touchAction: 'none' }}
+      ref={containerRef}
+      className={`relative w-full rounded-2xl bg-[#030612] border border-violet-500/35 overflow-hidden select-none flex items-center justify-center shadow-2xl shadow-violet-950/20 group transition-all duration-300 ${
+        isFullscreen ? 'fixed inset-0 z-50 rounded-none w-screen h-screen border-none' : ''
+      }`}
+      style={{ height: isFullscreen ? '100vh' : height, touchAction: 'none' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -458,16 +502,16 @@ export default function ThreeFeasibilityGlobe({
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* TOP SCIENTIFIC HUD OVERLAY */}
-      <div className="absolute top-3.5 left-4 pointer-events-none z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/80 border border-purple-500/35 text-[10px] font-mono text-purple-300 backdrop-blur-md shadow-lg">
-        <Rocket className="w-3.5 h-3.5 text-purple-400 animate-pulse" />
+      <div className="absolute top-3.5 left-4 pointer-events-none z-10 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/80 border border-violet-500/35 text-[10px] font-mono text-violet-300 backdrop-blur-md shadow-lg">
+        <Rocket className="w-3.5 h-3.5 text-violet-400 animate-pulse" />
         <span className="font-bold tracking-wider uppercase">
-          LAUNCH PROPULSION TRAJECTORY • v = 7.59 KM/S
+          LAUNCH STAGING & PROPULSION // ΔV 9,320 M/S
         </span>
       </div>
 
-      {/* VAN ALLEN BELT TOGGLE (Bottom Left) */}
+      {/* STAGING MILESTONES (Bottom Left) */}
       <div className="absolute bottom-3.5 left-4 z-10 flex flex-wrap items-center gap-2 font-mono text-[10px]">
-        {LAUNCH_STAGES.map((stg) => (
+        {LAUNCH_STAGES.slice(0, 3).map((stg) => (
           <button
             key={stg.id}
             type="button"
@@ -477,11 +521,11 @@ export default function ThreeFeasibilityGlobe({
             }}
             className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 transition cursor-pointer backdrop-blur-md ${
               selectedMilestone?.id === stg.id
-                ? 'bg-purple-950/80 border-purple-400 text-purple-200 font-bold'
+                ? 'bg-violet-950/80 border-violet-400 text-violet-200 font-bold'
                 : 'bg-black/60 border-white/15 text-slate-400 hover:text-white'
             }`}
           >
-            <Gauge className="w-3 h-3 text-purple-400" />
+            <Gauge className="w-3 h-3 text-violet-400" />
             <span>{stg.id}</span>
           </button>
         ))}
@@ -503,13 +547,13 @@ export default function ThreeFeasibilityGlobe({
         </button>
       </div>
 
-      {/* SELECTED STAGING TELEMETRY CARD */}
+      {/* SELECTED MILESTONE TELEMETRY CARD */}
       {selectedMilestone && (
-        <div className="absolute top-14 left-4 z-20 w-80 p-4 rounded-xl bg-black/95 border border-purple-500/50 font-mono text-xs text-slate-200 backdrop-blur-xl shadow-2xl space-y-2.5">
+        <div className="absolute top-14 left-4 z-20 w-80 p-4 rounded-xl bg-black/95 border border-violet-500/50 font-mono text-xs text-slate-200 backdrop-blur-xl shadow-2xl space-y-2.5 animate-in fade-in duration-150">
           <div className="flex items-center justify-between border-b border-white/10 pb-2">
             <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-purple-400" />
-              <span className="font-bold text-purple-300">{selectedMilestone.name}</span>
+              <Rocket className="w-4 h-4 text-violet-400" />
+              <span className="font-bold text-violet-300">{selectedMilestone.name}</span>
             </div>
             <button
               type="button"
@@ -520,19 +564,17 @@ export default function ThreeFeasibilityGlobe({
             </button>
           </div>
           <div className="grid grid-cols-2 gap-2 text-[11px]">
-            <span className="text-slate-400">Milestone Event:</span>
-            <span className="text-emerald-400 text-right font-bold">{selectedMilestone.status}</span>
             <span className="text-slate-400">Altitude:</span>
-            <span className="text-white text-right">{selectedMilestone.altKm} km</span>
-            <span className="text-slate-400">Inertial Velocity:</span>
-            <span className="text-amber-300 text-right font-bold">{selectedMilestone.velKmS} km/s</span>
-            <span className="text-slate-400">Target SSO Injection:</span>
-            <span className="text-white text-right">{altKm} km / {incDeg}°</span>
+            <span className="text-violet-300 text-right font-bold">{selectedMilestone.altKm} km</span>
+            <span className="text-slate-400">Velocity:</span>
+            <span className="text-white text-right font-bold">{selectedMilestone.velKmS} km/s</span>
+            <span className="text-slate-400">Event Status:</span>
+            <span className="text-emerald-400 text-right col-span-2 text-[10px]">{selectedMilestone.status}</span>
           </div>
         </div>
       )}
 
-      {/* BOTTOM-RIGHT INTERACTIVE TOOLBAR */}
+      {/* BOTTOM-RIGHT INTERACTIVE TOOLBAR (ZOOM + RESET + FULLSCREEN) */}
       <div className="absolute bottom-3.5 right-4 z-10 flex items-center gap-1.5 bg-black/80 border border-white/15 p-1 rounded-xl backdrop-blur-md">
         <button
           type="button"
@@ -553,10 +595,19 @@ export default function ThreeFeasibilityGlobe({
         <button
           type="button"
           onClick={handleReset}
-          title="Reset View"
+          title="Reset Orbit Camera"
           className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+        <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title={isFullscreen ? 'Exit Full Screen' : 'Full Screen Simulation'}
+          className="p-1.5 rounded-lg text-violet-400 hover:text-violet-200 hover:bg-violet-950/60 transition cursor-pointer"
+        >
+          {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
         </button>
       </div>
     </div>

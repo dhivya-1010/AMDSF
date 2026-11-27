@@ -23,6 +23,8 @@ export default function SolarWeatherGlobe3D({
       orbitAltitude={alt}
       orbitInclination={inc}
       showOrbits={true}
+      showMagnetosphere={true}
+      showAuroralOvals={true}
       height={height}
     />
   );
